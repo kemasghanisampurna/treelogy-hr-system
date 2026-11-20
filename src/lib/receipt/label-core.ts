@@ -68,7 +68,7 @@ export interface LabelRecord {
   matchReasons?: string[];
   /** "pdf" = data datang eksak dari halaman itu sendiri (packing slip). */
   matchStatus?: "shopify" | "manual" | "pdf" | null;
-  /** ID numerik order Shopify — kunci eksak ke `ref_no` Jubelio. */
+  /** ID numerik order Shopify (`legacyResourceId`) — kunci eksak saat fulfill. */
   legacyId?: string | null;
   /** Order lain pembeli yang sama yang juga cocok — pilihan "pasang ke order lain". */
   alternates?: AltOrder[];
@@ -223,7 +223,7 @@ export function normalizeShipDate(raw: string | null | undefined): string {
  * Mengunggah banyak berkas membuat label yang sama gampang ikut dua kali (mis.
  * satu PDF dan foto ulangannya). Duplikatnya tidak dibuang — halamannya tetap
  * nyata dan mungkin dua kiriman berbeda yang barcodenya salah cetak — tetapi
- * ditandai supaya orang yang memeriksa melihatnya sebelum mengirim ke Jubelio.
+ * ditandai supaya orang yang memeriksa melihatnya sebelum menandai order terkirim.
  */
 export function flagDuplicateTracking(records: LabelRecord[]): LabelRecord[] {
   const seen = new Map<string, number[]>();

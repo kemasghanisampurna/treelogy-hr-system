@@ -112,7 +112,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     label: "Receipt Sales",
     permissions: [
       { id: "receipt.view", label: "Baca resi & cocokkan ke order Shopify" },
-      { id: "receipt.sync", label: "Tulis No. Resi ke Jubelio" },
       { id: "receipt.fulfill", label: "Tandai order terkirim di Shopify" },
     ],
   },
@@ -271,8 +270,7 @@ export const roles: Role[] = [
     description: "Hak karyawan biasa, plus membaca label resi & mencocokkannya ke order Shopify.",
     color: "#4a7ba6",
     // Peran turunan, bukan menambah receipt.view ke "Karyawan" — kalau tidak,
-    // SEMUA karyawan ikut melihat nomor telepon pelanggan. receipt.sync sengaja
-    // tidak ikut: menulis ke Jubelio mengubah data pesanan sungguhan.
+    // SEMUA karyawan ikut melihat nomor telepon pelanggan.
     // Review Marketplace ikut karena tim yang sama mengurus toko; `reviews.manage`
     // tidak, supaya peta produk hanya diubah HR/admin. Pelanggan Eligible juga
     // milik tim ini (Anna & Ika): merekalah yang menerima daftar pelanggan yang

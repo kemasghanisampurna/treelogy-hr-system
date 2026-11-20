@@ -17,7 +17,7 @@ export const maxDuration = 300;
 
    Tokopedia mem-blackhole IP datacenter: dari Vercel, koneksinya menggantung
    30 detik lalu mati tanpa satu byte pun balasan — sementara panggilan ke
-   Shopify dan Jubelio dari server yang sama berjalan normal, dan endpoint yang
+   Shopify dari server yang sama berjalan normal, dan endpoint yang
    sama menjawab seketika dari IP rumahan. Jadi yang dipindahkan hanya SIAPA
    yang menelepon Tokopedia; sisanya tetap di sini.
 

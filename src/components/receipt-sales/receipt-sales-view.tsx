@@ -1631,7 +1631,7 @@ export function ReceiptSalesView({ canFulfill = false }: { canFulfill?: boolean 
 
           {/* Dua lapis, bukan satu baris: judul tidak pernah berebut lebar
               dengan tombol. Jumlah tombol berubah-ubah (coba ulang, izin
-              receipt.sync), jadi bilah aksi dibiarkan membungkus sendiri. */}
+              receipt.fulfill), jadi bilah aksi dibiarkan membungkus sendiri. */}
           <section className="space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0 flex-1">
@@ -1687,7 +1687,7 @@ export function ReceiptSalesView({ canFulfill = false }: { canFulfill?: boolean 
 
             <div className="card flex flex-col gap-2 p-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               {/* Aksi yang MENULIS ke pesanan sungguhan berdiri terpisah dari
-                  tombol unduhan, dan hanya muncul untuk pemegang receipt.sync. */}
+                  tombol unduhan, dan hanya muncul untuk pemegang receipt.fulfill. */}
               {canFulfill && (
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                   <Button

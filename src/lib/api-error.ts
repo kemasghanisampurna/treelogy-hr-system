@@ -155,7 +155,6 @@ const MESSAGES: Record<string, Msg> = {
   verify_no_customer: { id: "Pelanggan ini belum punya ID Shopify — jalankan grant dulu.", en: "This customer has no Shopify ID yet — run the grant first." },
   verify_failed: { id: "Gagal membaca metafield dari Shopify. Coba lagi.", en: "Couldn't read the metafield from Shopify. Try again." },
   seed_unreachable: { id: "Backend Combined Discount tidak bisa dihubungi. Coba lagi.", en: "Couldn't reach the Combined Discount backend. Try again." },
-  jubelio_login_failed: { id: "Gagal masuk ke Jubelio — periksa kredensial API-nya.", en: "Jubelio login failed — check the API credentials." },
 
   // --- review tokopedia → judge.me ---
   cooldown: { id: "Belum waktunya menarik lagi — penarikan dijaga jarang supaya jejaknya tetap sekecil satu pengunjung biasa.", en: "Too soon to pull again — pulls are kept rare so the footprint stays as small as a single visitor's." },

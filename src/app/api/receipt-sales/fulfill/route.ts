@@ -9,10 +9,11 @@ export const maxDuration = 300;
  * Tandai order Shopify terkirim + isi nomor resi & tautan lacak.
  *
  * Ini menulis ke pesanan SUNGGUHAN dan — bila diminta — mengirim email ke
- * pembeli. Dipagari izinnya SENDIRI (`receipt.fulfill`), bukan menumpang
- * `receipt.sync` yang berarti menulis ke Jubelio — dua sistem yang berbeda,
- * dan menyatukannya membuat tim resi tidak bisa memakai fitur yang justru
- * jadi pekerjaan mereka sehari-hari.
+ * pembeli. Dipagari izinnya SENDIRI (`receipt.fulfill`).
+ *
+ * Shopify satu-satunya tujuan tulis: omnichannel VPS
+ * (api.treelogy-services.my.id) membaca resi dari fulfillment Shopify ini
+ * dengan sendirinya, jadi tidak ada sistem kedua yang perlu ditulisi.
  */
 export async function POST(req: Request) {
   const me = await getSessionUser();

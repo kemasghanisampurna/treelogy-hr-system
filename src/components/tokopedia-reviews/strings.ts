@@ -38,7 +38,7 @@ export const STR: Record<Locale, Record<string, string>> = {
     // — tarik dari laptop —
     localTitle: "Tarik dari laptop",
     localWhy:
-      "Tokopedia mem-blackhole IP datacenter: dari server, koneksinya menggantung 30 detik lalu mati tanpa satu byte pun balasan — padahal panggilan ke Shopify dan Jubelio dari server yang sama berjalan normal. Jadi yang menelepon Tokopedia harus mesin ber-IP rumahan; sisanya tetap di sini.",
+      "Tokopedia mem-blackhole IP datacenter: dari server, koneksinya menggantung 30 detik lalu mati tanpa satu byte pun balasan — padahal panggilan ke Shopify dari server yang sama berjalan normal. Jadi yang menelepon Tokopedia harus mesin ber-IP rumahan; sisanya tetap di sini.",
     localCmd: "Jalankan di folder proyek:",
     localCopy: "Salin perintah",
     localCopied: "Perintah tersalin ✓",
@@ -214,7 +214,7 @@ export const STR: Record<Locale, Record<string, string>> = {
     // — pull from a laptop —
     localTitle: "Pull from a laptop",
     localWhy:
-      "Tokopedia blackholes datacenter IPs: from the server the connection hangs for 30 seconds and dies without a single byte back — while calls to Shopify and Jubelio from that same server work fine. So whatever calls Tokopedia has to run on a home-IP machine; everything else stays here.",
+      "Tokopedia blackholes datacenter IPs: from the server the connection hangs for 30 seconds and dies without a single byte back — while calls to Shopify from that same server work fine. So whatever calls Tokopedia has to run on a home-IP machine; everything else stays here.",
     localCmd: "Run this in the project folder:",
     localCopy: "Copy the command",
     localCopied: "Command copied ✓",

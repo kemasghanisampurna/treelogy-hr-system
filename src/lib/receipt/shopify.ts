@@ -28,7 +28,7 @@ export interface MatchResult {
   city: string | null;
   zip: string | null;
   orderName: string | null;
-  /** ID numerik order Shopify (= `ref_no` di Jubelio). */
+  /** ID numerik order Shopify (`legacyResourceId`) — kunci eksak saat fulfill. */
   legacyId: string | null;
   confidence: "certain" | "high" | "low";
   reasons: string[];
