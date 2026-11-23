@@ -6,7 +6,7 @@ import {
   PackageCheck, RotateCcw, ScanBarcode, ScanText, ShieldCheck, Smartphone, Upload, X,
 } from "lucide-react";
 import type { LabelField, LabelRecord } from "@/lib/receipt/label-core";
-import { flagDuplicateTracking, formatPhoneId, normalizeShipDate, reconcile, type AltOrder } from "@/lib/receipt/label-core";
+import { flagDuplicateTracking, formatPhoneId, normalizeShipDate, poolAnchorDate, reconcile, type AltOrder } from "@/lib/receipt/label-core";
 import { courierTracking } from "@/lib/receipt/courier-tracking";
 import { extractZip } from "@/lib/receipt/local-extract";
 import {
@@ -53,18 +53,6 @@ interface MatchInputLite {
 
 /** Minimal digit nomor HP Indonesia (08xx-xxxx-xx) sebelum dicari ulang. */
 const MANUAL_PHONE_MIN_DIGITS = 10;
-
-/** Tanggal yang paling sering muncul — cara yang SAMA dengan matchAll di
- *  server memilih tanggal acuan pool, supaya pencocokan ulang memakai pool
- *  (dan cache) yang sama dengan pencocokan pertama. */
-function dominantDate(dates: string[]): string {
-  const tally = new Map<string, number>();
-  for (const d of dates) if (d) tally.set(d, (tally.get(d) ?? 0) + 1);
-  let best = "";
-  let n = 0;
-  for (const [d, c] of tally) if (c > n) { n = c; best = d; }
-  return best;
-}
 
 /** Hitungan ringkasan ikut berubah saat satu kartu dicocokkan ulang. */
 function withRecords(prev: RunResult, records: LabelRecord[]): RunResult {
@@ -430,7 +418,6 @@ export function ReceiptSalesView({ canFulfill = false }: { canFulfill?: boolean 
 
       // 2) Cocokkan penerima ke order Shopify (permintaan kecil & cepat).
       setProgress({ stage: "match" });
-      const shipDate = normalizeShipDate(rows.find((r) => r.ship_date)?.ship_date);
       // Packing slip pesanan website sudah memuat nama DAN nomor HP-nya sendiri.
       // Mengirimnya ke pencocok Shopify bukan cuma mubazir — kecocokan yang
       // "certain" tapi keliru akan MENIMPA nomor yang sudah pasti benar.
@@ -450,12 +437,21 @@ export function ReceiptSalesView({ canFulfill = false }: { canFulfill?: boolean 
           // Tanggal DIBUAT milik HALAMAN INI, bukan tanggal batch. Satu unggahan
           // bisa memuat resi dari beberapa hari cetak, dan jendela 3 hari hanya
           // berarti kalau titik acuannya tanggal resinya sendiri.
-          shipDate: normalizeShipDate(rowByPage.get(r.page)?.ship_date) || shipDate,
-          labelDate: normalizeShipDate(rowByPage.get(r.page)?.created_date),
+          // Halaman tanpa tanggal dikirim KOSONG — jangan diwarisi tanggal
+          // halaman lain: kosong itulah yang dihitung poolAnchorDate sebagai
+          // suara "hari ini", dan server mengisinya dengan tanggal acuan batch.
+          shipDate: normalizeShipDate(rowByPage.get(r.page)?.ship_date),
+          // Penjaga jendela 3 hari hanya menerima tanggal dari lapisan teks PDF.
+          // Tanggal hasil OCR bisa salah satu digit ("22-11" terbaca "22-17",
+          // "27-11"), dan tanggal keliru yang masih tampak sah akan membuang
+          // SEMUA kandidat order halaman itu tanpa jejak.
+          labelDate: r.textMode === "text" ? normalizeShipDate(rowByPage.get(r.page)?.created_date) : "",
         }));
       // Disimpan untuk pencocokan ulang per halaman dari nomor HP manual.
       matchInputsRef.current = new Map(inputs.map((i) => [i.page, i]));
-      poolDateRef.current = dominantDate(inputs.map((i) => i.shipDate));
+      // Cara yang SAMA dengan matchAll di server memilih tanggal acuan pool,
+      // supaya pencocokan ulang memakai pool (dan cache) yang sama.
+      poolDateRef.current = poolAnchorDate(inputs.map((i) => i.shipDate));
 
       let matches: Record<number, MatchResult> = {};
       // Pencocokan GAGAL total (izin/koneksi) ≠ order tidak ditemukan. Dibedakan

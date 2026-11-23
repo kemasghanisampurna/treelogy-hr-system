@@ -19,6 +19,7 @@
  */
 
 import type { AltOrder } from "./label-core";
+import { poolAnchorDate } from "./label-core";
 import { withCountryCode } from "../qontak/phone";
 
 export interface MatchResult {
@@ -202,6 +203,55 @@ function nameAgrees(aRaw: string, bRaw: string): boolean {
     panjang.some((u) => u === t || (Math.max(t.length, u.length) >= 5 && Math.abs(t.length - u.length) <= 1 && lev(t, u) <= 1));
   if (!pendek.every(cocok)) return false;
   return pendek.length >= 2 || pendek.length === panjang.length;
+}
+
+/** Jarak edit yang menghitung dua huruf bertukar tempat sebagai SATU salah
+ *  ketik ("BACTHIAR" ↔ "Bachtiar") — bentuk keliru yang paling sering dibuat
+ *  orang saat menyalin nama ke formulir kurir. */
+function levTukar(a: string, b: string): number {
+  const m = a.length, n = b.length;
+  const d: number[][] = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 0; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const beda = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + beda);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[m][n];
+}
+
+/**
+ * NAMA YANG MIRIP — hanya berlaku bila 4 digit HP sudah sama persis.
+ *
+ * Penjaga nama di atas sengaja ketat karena nama sering jadi satu-satunya
+ * bukti. Tetapi begitu empat digit HP di label SAMA PERSIS dengan HP order,
+ * sudah ada bukti kedua yang independen, dan ejaan nama tidak lagi perlu
+ * sempurna. Pada batch 22 Nov 2026, enam order yang HP dan kode posnya cocok
+ * persis tetap ditolak hanya karena ejaan: "DEW SARTIKA" (OCR menelan satu
+ * huruf) lawan "Dewi Sartika", "BACTHIAR" lawan "Bachtiar", "ALKAITRI" lawan
+ * "Alkatiri", "RIFKI RIFKI" lawan "Rifkii Rifki", "ANGGRAINI J." lawan
+ * "Anggraini J. Parengkuan", "WANT WANTI" lawan "Wanti Wanti".
+ *
+ * Aturannya: SETIAP kata dari nama yang lebih pendek harus punya pasangan di
+ * nama yang lebih panjang — sama, salah satunya awalan dari yang lain, atau
+ * beda satu salah ketik (termasuk dua huruf bertukar). Nama yang sama sekali
+ * berbeda tetap ditolak walau HP-nya cocok.
+ */
+function nameLooseAgrees(aRaw: string, bRaw: string): boolean {
+  const a = [...nameTokens(aRaw)], b = [...nameTokens(bRaw)];
+  if (!a.length || !b.length) return false;
+  const [pendek, panjang] = a.length <= b.length ? [a, b] : [b, a];
+  return pendek.every((t) =>
+    panjang.some(
+      (u) =>
+        u === t ||
+        u.startsWith(t) ||
+        t.startsWith(u) ||
+        (Math.max(t.length, u.length) >= 4 && Math.abs(t.length - u.length) <= 1 && levTukar(t, u) <= 1),
+    ),
+  );
 }
 
 /**
@@ -523,8 +573,15 @@ function rankCandidates(inp: MatchInput, idx: PoolIndex): { ranked: Scored[]; di
     // kandidat, bukan sekadar mengurangi skornya.
 
     // 1. NAMA PENERIMA harus sama. Ini bukti yang paling tidak boleh meleset:
-    //    alamat boleh ditulis semaunya, nama tidak.
-    if (inp.name && o.shipName && !nameAgrees(inp.name, o.shipName)) { ditolakGate++; continue; }
+    //    alamat boleh ditulis semaunya, nama tidak. Satu kelonggaran: kalau
+    //    EMPAT digit HP label sama persis dengan HP order, nama cukup mirip
+    //    (lihat nameLooseAgrees) — dua bukti independen sudah saling menguatkan.
+    let namaMirip = false;
+    if (inp.name && o.shipName && !nameAgrees(inp.name, o.shipName)) {
+      const hpPersis = inp.phoneLast4.length === 4 && digits(o.phone).endsWith(inp.phoneLast4);
+      if (!hpPersis || !nameLooseAgrees(inp.name, o.shipName)) { ditolakGate++; continue; }
+      namaMirip = true;
+    }
 
     // 2. Empat digit yang TIDAK termasker harus sama PERSIS. Toleransi
     //    satu digit dulu meloloskan 5309 → 5399 (dua orang berbeda).
@@ -595,6 +652,10 @@ function rankCandidates(inp: MatchInput, idx: PoolIndex): { ranked: Scored[]; di
     } else if (shared === 1) {
       score += 1.5;
       reasons.push("nama×1");
+    } else if (namaMirip) {
+      // Lolos lewat kemiripan ejaan (hanya mungkin bila HP-4 persis).
+      score += 1.5;
+      reasons.push("nama ~");
     }
 
     const days = Math.abs((+new Date(o.createdAt) - +new Date(inp.shipDate)) / 86400000);
@@ -772,30 +833,25 @@ function spreadTwins(
   }
 }
 
-export async function matchAll(inputs: MatchInput[]): Promise<Map<number, MatchResult>> {
+export async function matchAll(rawInputs: MatchInput[]): Promise<Map<number, MatchResult>> {
   const store = process.env.STORE_NAME;
   const token = process.env.ADMIN_API_KEY;
   const out = new Map<number, MatchResult>();
 
   if (!store || !token) {
-    for (const i of inputs) out.set(i.page, emptyResult("Shopify belum dikonfigurasi"));
+    for (const i of rawInputs) out.set(i.page, emptyResult("Shopify belum dikonfigurasi"));
     return out;
   }
 
   // Satu batch bisa memuat beberapa berkas dengan tanggal cetak berbeda; pool
   // dibangun di sekitar tanggal yang PALING SERING muncul, bukan yang kebetulan
-  // terbaca pertama (satu label dengan tanggal salah-baca tidak boleh menggeser
-  // jendela pencarian seluruh batch).
-  const tally = new Map<string, number>();
-  for (const i of inputs) if (i.shipDate) tally.set(i.shipDate, (tally.get(i.shipDate) ?? 0) + 1);
-  let shipDate = new Date().toISOString().slice(0, 10);
-  let bestCount = 0;
-  for (const [date, count] of tally) {
-    if (count > bestCount) {
-      bestCount = count;
-      shipDate = date;
-    }
-  }
+  // terbaca pertama — dan tanggal yang jauh dari hari ini hanya dipercaya kalau
+  // mayoritas halaman menulisnya (lihat poolAnchorDate: satu alamat berisi
+  // "20/04/2023" pernah menggeser jendela pencarian 69 label sekaligus).
+  const shipDate = poolAnchorDate(rawInputs.map((i) => i.shipDate));
+  // Halaman tanpa tanggal ikut tanggal acuan batch, supaya bonus "order
+  // berdekatan dengan tanggal kirim" tetap dihitung untuknya.
+  const inputs = rawInputs.map((i) => (i.shipDate ? i : { ...i, shipDate }));
   let pool: PoolOrder[];
   try {
     pool = await fetchPool(store, token, shipDate);
@@ -840,7 +896,7 @@ export async function matchAll(inputs: MatchInput[]): Promise<Map<number, MatchR
  * sama seperti matchAll), supaya kena cache dan memakai jendela yang sama.
  */
 export async function matchManual(
-  input: MatchInput,
+  rawInput: MatchInput,
   claimed: string[],
   poolDate: string,
 ): Promise<MatchResult> {
@@ -848,7 +904,10 @@ export async function matchManual(
   const token = process.env.ADMIN_API_KEY;
   if (!store || !token) return emptyResult("Shopify belum dikonfigurasi");
 
-  const pool = await fetchPool(store, token, poolDate || input.shipDate || new Date().toISOString().slice(0, 10));
+  const acuan = poolDate || rawInput.shipDate || new Date().toISOString().slice(0, 10);
+  // Halaman tanpa tanggal ikut tanggal acuan batch — sama seperti di matchAll.
+  const input = rawInput.shipDate ? rawInput : { ...rawInput, shipDate: acuan };
+  const pool = await fetchPool(store, token, acuan);
   const idx = buildIndex(pool);
   const { ranked, ditolakGate } = rankCandidates(input, idx);
   const taken = new Set(claimed);
@@ -904,7 +963,7 @@ export async function suggestOrders(input: MatchInput, poolDate: string): Promis
   if (!store || !token) return [];
   const pool = await fetchPool(store, token, poolDate || input.shipDate || new Date().toISOString().slice(0, 10));
   const inPlace = placeTokens(input.destCity ?? "");
-  const acuan = input.labelDate || input.shipDate;
+  const acuan = input.labelDate || input.shipDate || poolDate;
 
   const scored: { o: PoolOrder; score: number; reasons: string[] }[] = [];
   for (const o of pool) {

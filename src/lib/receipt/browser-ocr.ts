@@ -27,6 +27,10 @@ import type { Scheduler } from "tesseract.js";
 import { compressImageBlob } from "@/lib/image";
 import { AWB_RE, type PageVisual } from "./label-core";
 import { parseLabelFields, type ParsedRow } from "./local-extract";
+import {
+  MIN_GLYPHS, createDigitModel, findAwbRun, findMasks, findSideColumns, glyphBoxes, glyphShape, pendingMask,
+  resolveRecipientPhone, unionBox, type Box, type DigitModel, type GlyphBox, type PendingMask, type PixelSource,
+} from "./glyph-layer";
 import { hasUsableTextLayer, isPackingSlip, linesFromTextContent, shipToLines } from "./pdf-text";
 
 export interface OcrProgress {
@@ -504,6 +508,109 @@ function downscale(src: HTMLCanvasElement, factor: number): HTMLCanvasElement {
   return c;
 }
 
+/* ══════════════════════ lapisan glyph (PDF "Print to PDF") ══════════════════════ */
+
+/**
+ * Pengambil piksel untuk SATU deret glyph: kanvasnya dibaca sekali selebar
+ * deret itu, lalu tiap glyph dilayani dari salinan tersebut. Membaca balik
+ * kanvas itu mahal per panggilan, bukan per piksel — sekali per deret (lima
+ * kali per halaman) jauh lebih murah daripada sekali per karakter.
+ */
+function runSampler(ctx: CanvasRenderingContext2D, run: readonly GlyphBox[], scale: number): PixelSource {
+  const box = unionBox(run);
+  const x0 = Math.max(0, Math.floor(box.x * scale) - 3);
+  const y0 = Math.max(0, Math.floor(box.y * scale) - 3);
+  const w = Math.max(1, Math.min(ctx.canvas.width - x0, Math.ceil(box.w * scale) + 8));
+  const h = Math.max(1, Math.min(ctx.canvas.height - y0, Math.ceil(box.h * scale) + 8));
+  const img = ctx.getImageData(x0, y0, w, h);
+  return (x, y, sw, sh) => {
+    const data = new Uint8ClampedArray(sw * sh * 4).fill(255);
+    for (let r = 0; r < sh; r++) {
+      const sy = y + r - y0;
+      if (sy < 0 || sy >= h) continue;
+      for (let c = 0; c < sw; c++) {
+        const sx = x + c - x0;
+        if (sx < 0 || sx >= w) continue;
+        const from = (sy * w + sx) * 4, to = (r * sw + c) * 4;
+        data[to] = img.data[from];
+        data[to + 1] = img.data[from + 1];
+        data[to + 2] = img.data[from + 2];
+        data[to + 3] = img.data[from + 3];
+      }
+    }
+    return { data, width: sw, height: sh };
+  };
+}
+
+interface GlyphRead {
+  /** Masker HP halaman ini, menunggu dibaca setelah seluruh berkas selesai. */
+  masks: PendingMask[];
+  /** Bagian yang dihapus dari gambar sebelum OCR: masker dan teks tegak di tepi. */
+  erase: Box[];
+}
+
+/**
+ * Baca lapisan glyph sebuah halaman gambar.
+ *
+ * Hanya menghasilkan sesuatu untuk PDF yang hurufnya disimpan sebagai gambar
+ * (label yang dicetak lewat "Print to PDF") dan memuat masker HP yang dikenali.
+ * Halaman lain — pindaian, foto — mengembalikan null dan berjalan seperti biasa.
+ * `canvas` adalah render halaman pada BARCODE_DPI; `awb` nomor resi dari barcode,
+ * yang digit-digitnya dipakai mengajari `model` bentuk tiap angka.
+ */
+async function readGlyphLayer(
+  pdfjs: any,
+  page: any,
+  canvas: HTMLCanvasElement,
+  awb: string | null,
+  model: DigitModel,
+): Promise<GlyphRead | null> {
+  const ops = await page.getOperatorList();
+  const glyphs = glyphBoxes(ops, pdfjs.OPS, page.getViewport({ scale: 1 }).transform);
+  if (glyphs.length < MIN_GLYPHS) return null;
+  const found = findMasks(glyphs);
+  if (!found.length) return null;
+
+  const scale = BARCODE_DPI / 72;
+  const ctx = canvas.getContext("2d")!;
+  if (awb) {
+    const run = findAwbRun(glyphs, awb);
+    if (run) {
+      const sample = runSampler(ctx, run, scale);
+      run.forEach((g, i) => {
+        const shape = glyphShape(sample, g, scale);
+        if (shape) model.learn(awb[i], shape);
+      });
+    }
+  }
+  return {
+    masks: found.map((m) => pendingMask(m, runSampler(ctx, m.digits, scale), scale)),
+    erase: [...found.map((m) => m.box), ...findSideColumns(glyphs)],
+  };
+}
+
+/** Timpa kotak-kotak itu dengan putih (koordinat halaman → piksel kanvas). */
+function eraseBoxes(canvas: HTMLCanvasElement, boxes: readonly Box[], scale: number) {
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  for (const b of boxes) {
+    ctx.fillRect(Math.floor(b.x * scale) - 2, Math.floor(b.y * scale) - 2, Math.ceil(b.w * scale) + 4, Math.ceil(b.h * scale) + 4);
+  }
+}
+
+/** Nomor yang paling sering terbaca dari barcode halaman. */
+function majority(values: readonly string[]): string | null {
+  const counts = new Map<string, number>();
+  let best: string | null = null;
+  let n = 0;
+  for (const v of values) {
+    const c = (counts.get(v) ?? 0) + 1;
+    counts.set(v, c);
+    if (c > n) { n = c; best = v; }
+  }
+  return best;
+}
+
 /** Catat satu kejadian, dengan batas atas supaya panel tetap terbaca. */
 function diag(daftar: Diagnostic[], d: Diagnostic) {
   if (daftar.length < 12) daftar.push(d);
@@ -717,6 +824,10 @@ async function extractPdf(
   /** Berapa halaman uji petik yang barcodenya cocok dengan teks PDF-nya. */
   let spotAgree = 0;
   let spotChecked = 0;
+  // Lapisan glyph: bentuk digit dipelajari dari nomor resi SEMUA halaman berkas
+  // ini, jadi masker tiap halaman baru dibaca setelah semuanya selesai.
+  const digitModel = createDigitModel();
+  const pendingMasks = new Map<number, PendingMask[]>();
 
   /**
    * Proses satu halaman. `verifyBarcode` menentukan apakah halaman ini dirender
@@ -745,6 +856,7 @@ async function extractPdf(
     let textTracking: string | null = null;
     let barcodes: string[] = [];
     let corner: HTMLCanvasElement | null = null;
+    let maskErased = false;
 
     if (useText) {
       textPages++;
@@ -785,8 +897,24 @@ async function extractPdf(
       ocrPages++;
       const canvas = await renderPage(page, BARCODE_DPI);
       barcodes = await decodePage(canvas);
+      // PDF yang hurufnya berupa gambar ("Print to PDF"): 4 digit HP dibaca
+      // pasti dari struktur halamannya, dan masker + teks tepi dihapus dari
+      // gambar yang di-OCR supaya tidak mengotori nama dan kode pos. Gagal di
+      // sini tidak boleh menjatuhkan halamannya — OCR biasa tetap jalan.
+      let glyph: GlyphRead | null = null;
       try {
-        text = await ocrText(downscale(canvas, OCR_DPI / BARCODE_DPI));
+        glyph = await readGlyphLayer(pdfjs, page, canvas, majority(barcodes), digitModel);
+      } catch {
+        glyph = null;
+      }
+      const ocrCanvas = downscale(canvas, OCR_DPI / BARCODE_DPI);
+      if (glyph) {
+        eraseBoxes(ocrCanvas, glyph.erase, OCR_DPI / 72);
+        pendingMasks.set(n - 1, glyph.masks);
+        maskErased = true;
+      }
+      try {
+        text = await ocrText(ocrCanvas);
       } catch {
         // Mesin OCR gagal dimuat/berjalan. Nomor resi dari barcode sudah di
         // tangan dan itu bagian terpentingnya — jangan ikut dibuang hanya
@@ -796,11 +924,12 @@ async function extractPdf(
       // Gambarnya sudah ada di tangan — pratinjaunya diambil sekarang saja.
       images.put(globalPage, thumbnailOf(canvas));
       releaseCanvas(canvas);
+      releaseCanvas(ocrCanvas);
     }
 
     const i = n - 1;
     visuals[i] = visualOf(globalPage, origin, barcodes, textTracking, useText ? "text" : "ocr", isSlip ? "packing_slip" : "label");
-    rows[i] = parseLabelFields(text, globalPage, isSlip ? "packing_slip" : "label");
+    rows[i] = parseLabelFields(text, globalPage, isSlip ? "packing_slip" : "label", { ocr: !useText, maskErased });
     // Halaman pertama yang selesai cukup untuk menentukan jendela tanggal
     // pencarian order — dipakai memanaskan pool sementara sisanya masih dibaca.
     onFirstRow?.(rows[i]);
@@ -877,6 +1006,14 @@ async function extractPdf(
     throw new Error("local_pdf_unreadable");
   }
 
+  // Semua halaman sudah menyumbang contoh digit — sekarang masker dibaca.
+  // Yang lolos pemeriksaan menimpa hasil OCR; yang meragukan dibiarkan kosong
+  // (nomor yang salah membuang order yang benar, nomor kosong tidak).
+  for (const [i, masks] of pendingMasks) {
+    const hp = rows[i] ? resolveRecipientPhone(digitModel, masks) : null;
+    if (hp) rows[i].recipient_phone_last4 = hp;
+  }
+
   images.keepDoc(file.name, pdf);
   return { visuals, rows, textPages, ocrPages };
 }
@@ -910,7 +1047,7 @@ async function extractImage(
   images.put(startPage, thumbnailOf(canvas));
   return {
     visuals: [visualOf(startPage, { file: file.name, pageInFile: 1 }, barcodes, null, "ocr")],
-    rows: [parseLabelFields(text, startPage)],
+    rows: [parseLabelFields(text, startPage, "label", { ocr: true })],
     textPages: 0,
     ocrPages: 1,
   };

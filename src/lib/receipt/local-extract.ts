@@ -154,7 +154,24 @@ function parsePackingSlip(lines: string[], page: number): ParsedRow {
   };
 }
 
-export function parseLabelFields(rawText: string, page: number, docType: DocType = "label"): ParsedRow {
+/** Keterangan tentang asal teks — menentukan seberapa jauh ia boleh dipercaya. */
+export interface ParseOptions {
+  /** Teksnya hasil OCR (bukan lapisan teks PDF yang eksak). */
+  ocr?: boolean;
+  /** Masker nomor HP sudah dihapus dari gambar sebelum OCR (lihat glyph-layer.ts),
+   *  jadi baris Penerima tidak lagi memuat sisa masker. */
+  maskErased?: boolean;
+}
+
+/** Kata nama yang dicetak kurir: huruf kapital semua ("MAYA", "J.", "O'NEIL"). */
+const KATA_KAPITAL = /^[A-Z][A-Z.'-]*$/;
+
+export function parseLabelFields(
+  rawText: string,
+  page: number,
+  docType: DocType = "label",
+  opts: ParseOptions = {},
+): ParsedRow {
   // `scrub` membuang noise satu karakter di ujung baris — perlu untuk hasil
   // OCR, tapi MERUSAK teks digital: ia menelan "+" di depan "+62…" dan tanda
   // kutip pada nama seperti "Annisaa'". Packing slip selalu berasal dari
@@ -189,15 +206,30 @@ export function parseLabelFields(rawText: string, page: number, docType: DocType
     // "****1234". Nomor utuh diambil ekornya; kalau tidak ada, baru pola
     // masker 3–4 digit yang dipakai seperti pada PDF.
     const utuh = penLine.match(/\b0\d[\d\s.-]{7,13}\d\b/);
-    const pm = utuh ?? penLine.match(/\d{3,4}/);
+    const hadStars = /\*{2,}/.test(penLine);
+    // Hasil OCR: digit masker hanya dipercaya kalau BINTANGNYA ikut terbaca.
+    // Tanpa bintang berarti OCR gagal mengurai maskernya, dan digit di baris
+    // itu tebakan: "*********8233" pernah terbaca "1948335", "…2011" jadi
+    // "wweee7044". Digit keliru lebih buruk daripada digit kosong — penjaga
+    // "4 digit HP harus sama persis" akan membuang order yang benar, padahal
+    // tanpa digit kartu itu masih bisa cocok lewat nama + kode pos.
+    const pm = utuh ?? (opts.ocr && !hadStars ? null : penLine.match(/\d{3,4}/));
     if (pm) recipient_phone_last4 = pm[0].replace(/\D/g, "").slice(-4);
 
-    // Nama = teks sebelum masker ("****" atau kelompok digit pertama). Token
-    // terakhir hanya dibuang sebagai sisa masker kalau maskernya ter-OCR jadi
-    // kata (tanpa bintang) — kalau tidak, nama tiga kata akan kehilangan katanya.
-    const hadStars = /\*{2,}/.test(penLine);
-    const parts = penLine.split(/\*{2,}|\d{3,4}/)[0].split(/\s+/).filter(Boolean);
-    if (parts.length >= 3 && !hadStars) parts.pop();
+    // Nama = teks sebelum masker ("****" atau kelompok digit pertama).
+    let parts = penLine.split(/\*{2,}|\d{3,4}/)[0].split(/\s+/).filter(Boolean);
+    if (opts.ocr && parts.length && KATA_KAPITAL.test(parts[0])) {
+      // Kurir mencetak nama dengan huruf KAPITAL. Begitu muncul kata yang bukan
+      // kapital, itu sisa masker atau teks tepi yang ikut terbaca ("ARDIAN
+      // weeeiee", "MAYA SHAFIRA 3") — dan satu kata sampah cukup untuk
+      // menggagalkan penjaga nama pada penerima bernama tunggal.
+      const potong = parts.findIndex((w) => !KATA_KAPITAL.test(w));
+      if (potong > 0) parts = parts.slice(0, potong);
+    } else if (!opts.maskErased && parts.length >= 3 && !hadStars) {
+      // Token terakhir dibuang sebagai sisa masker kalau maskernya ter-OCR jadi
+      // kata (tanpa bintang) — kalau tidak, nama tiga kata akan kehilangan katanya.
+      parts.pop();
+    }
     recipient_name =
       parts.join(" ").replace(/[^A-Za-z .'-]/g, "").replace(/\s+/g, " ").trim() || null;
 
@@ -267,7 +299,14 @@ export function parseLabelFields(rawText: string, page: number, docType: DocType
     // bisa saja tanggal estimasi — dan penjaga yang mempercayainya akan
     // membuang order yang benar.
     created_date: sanitizeDate(dibuatDate(lines)),
-    ship_date: sanitizeDate(dibuatDate(lines) || pick(/(\d{1,2}[-/]\d{1,2}[-/]\d{4})/, flat)),
+    // Tanggal yang berlabel "Ship" didahulukan dari "tanggal mana pun": alamat
+    // pembeli bisa memuat deret mirip tanggal ("CILANDAK 20/04/2023"), dan
+    // deret itu tercetak LEBIH DULU daripada tanggal kirim di label J&T.
+    ship_date: sanitizeDate(
+      dibuatDate(lines) ||
+        pick(/\bship\s*:?\s*(\d{1,2}[-/]\d{1,2}[-/]\d{4})/i, flat) ||
+        pick(/(\d{1,2}[-/]\d{1,2}[-/]\d{4})/, flat),
+    ),
   };
 }
 

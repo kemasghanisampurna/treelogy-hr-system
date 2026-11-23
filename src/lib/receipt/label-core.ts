@@ -122,10 +122,25 @@ export function normalizeCourier(raw: string | null): string | null {
   return raw.trim();
 }
 
-/** Ambil kodepos dari alamat: deret 5 digit TERAKHIR yang berhenti di batas
- *  non-digit (menangani "5117510" → "17510" saat digit barcode ikut terbaca). */
+/**
+ * Ambil kodepos dari alamat.
+ *
+ * Yang didahulukan: deret TEPAT 5 digit yang berdiri sendiri (diapit spasi atau
+ * tanda baca), yang terakhir. Baru kalau tidak ada, deret 5 digit terakhir yang
+ * berhenti di batas non-digit (menangani "5117510" → "17510" saat digit barcode
+ * ikut terbaca).
+ *
+ * Urutan itu penting: OCR menyisipkan teks tepi label ke tengah alamat sebagai
+ * sampah ("…BALI 80361, sg9se220900r" atau "…14450, 48460820900"), dan dengan
+ * aturan "5 digit terakhir" saja sampah itulah yang terpilih — "20900" alih-alih
+ * 80361 — lalu penjaga kode pos membuang order yang benar.
+ * (Tanpa lookbehind: Safari lama gagal memuat seluruh berkas kalau ada.)
+ */
 export function extractZip(addr: string): string | null {
-  const matches = [...(addr || "").matchAll(/(\d{5})(?=\D|$)/g)].map((m) => m[1]);
+  const teks = addr || "";
+  const mandiri = [...teks.matchAll(/(?:^|[^A-Za-z0-9])(\d{5})(?![A-Za-z0-9])/g)].map((m) => m[1]);
+  if (mandiri.length) return mandiri[mandiri.length - 1];
+  const matches = [...teks.matchAll(/(\d{5})(?=\D|$)/g)].map((m) => m[1]);
   return matches.length ? matches[matches.length - 1] : null;
 }
 
@@ -215,6 +230,52 @@ export function normalizeShipDate(raw: string | null | undefined): string {
     }
   }
   return "";
+}
+
+/** Tanggal acuan sejauh ini dari hari ini masih terjangkau jendela pool order. */
+const ANCHOR_NEAR_DAYS = 30;
+
+/**
+ * Tanggal acuan pool order untuk SATU batch — dipakai server (matchAll) dan
+ * klien (pencocokan ulang) supaya keduanya menarik pool yang sama.
+ *
+ * Aturannya: tanggal yang paling sering muncul, TETAPI tanggal yang jauh dari
+ * hari ini hanya dipercaya kalau halaman yang menulisnya lebih banyak daripada
+ * halaman tanpa tanggal. Halaman tanpa tanggal bukan suara kosong: label yang
+ * sedang dipindai hampir selalu baru dicetak, jadi diamnya berarti "hari ini".
+ *
+ * Tanpa syarat itu satu halaman bisa membajak seluruh batch. Kejadian nyata
+ * (22 Nov 2026): 69 label J&T berbentuk gambar, tanggal "Ship : 22-11-2026"
+ * terbaca OCR sebagai "22-17-2026" (bulan 17 — dibuang) di semua halaman, dan
+ * SATU alamat pembeli memuat "20/04/2023". Tanggal itu jadi satu-satunya suara,
+ * pool ditarik di sekitar April 2023, isinya nol order, dan 69 dari 69 kartu
+ * jatuh ke "Manual / WA" padahal ordernya ada.
+ */
+export function poolAnchorDate(
+  dates: readonly (string | null | undefined)[],
+  today: string = new Date().toISOString().slice(0, 10),
+): string {
+  const tally = new Map<string, number>();
+  let tanpaTanggal = 0;
+  // Resi tidak mungkin dicetak di masa depan (dua hari kelonggaran untuk beda
+  // zona waktu). Tanggal begitu pasti salah baca — diperlakukan tak bertanggal.
+  const batasDepan = +new Date(today) + 2 * 86400000;
+  for (const d of dates) {
+    if (d && !(+new Date(d) > batasDepan)) tally.set(d, (tally.get(d) ?? 0) + 1);
+    else tanpaTanggal++;
+  }
+  let best = "";
+  let n = 0;
+  for (const [d, c] of tally) if (c > n) { n = c; best = d; }
+  if (!best) return today;
+
+  const selisihHari = Math.abs(+new Date(best) - +new Date(today)) / 86400000;
+  if (!Number.isFinite(selisihHari)) return today;
+  // Dekat dengan hari ini: jendela pool-nya nyaris sama, jadi aman dipakai.
+  if (selisihHari <= ANCHOR_NEAR_DAYS) return best;
+  // Jauh (batch lama yang diproses ulang): sah hanya kalau mayoritas halaman
+  // memang menulis tanggal itu.
+  return n > tanpaTanggal ? best : today;
 }
 
 /**
