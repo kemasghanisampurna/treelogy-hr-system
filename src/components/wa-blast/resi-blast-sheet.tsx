@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { CampaignRunner, type RecipientRow } from "./campaign-runner";
 import { slotValue, TemplateSwitcher, type SwitchSample } from "./template-switcher";
 
-type Base = { phone: string; name: string; awb: string };
+type Base = { phone: string; name: string; awb: string; kind: "wa" | "shopify" };
 
 export interface ResiBlastItem {
   page: number;
@@ -142,7 +142,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
         const out: { page: number; name: string; reason: string }[] = [];
         const rapi: { page: number; from: string; to: string }[] = [];
         const wa: OmniItem[] = [];
-        const groups = new Map<string, { tpl: WaTemplate; recipients: { phone: string; name: string; awb: string; vals: Record<string, string> }[] }>();
+        const groups = new Map<string, { tpl: WaTemplate; recipients: { phone: string; name: string; awb: string; kind: "wa" | "shopify"; vals: Record<string, string> }[] }>();
         for (const it of snapshot) {
           const name = tidyName(it.name);
           const awb = it.awb.trim().toUpperCase();
@@ -162,10 +162,13 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
           // kebalikan J&T/JNE, dan menebak dari urutan pasti salah di satunya.
           const vals: Record<string, string> = {};
           for (const s of tpl.slots) vals[slotId(s)] = s.meaning === "name" ? name : s.meaning === "awb" ? awb : "";
+          // Server memakai tanda ini untuk memasang resi order WA ke omnichannel.
+          const kind = it.shopify ? "shopify" : "wa";
+          vals["meta:order"] = kind;
           const g = groups.get(tpl.id) ?? { tpl, recipients: [] };
           // "+" wajib: server menormalisasi ulang, dan tanpa "+" nomor
           // luar negeri (65…, 60…) tak bisa dibedakan dari nomor lokal rusak.
-          g.recipients.push({ phone: "+" + p.phone, name, awb, vals });
+          g.recipients.push({ phone: "+" + p.phone, name, awb, kind, vals });
           groups.set(tpl.id, g);
           if (!it.shopify) wa.push({ ref: `hal ${it.page}`, awb, courier: ck.toLowerCase(), phone: "+" + p.phone, name });
         }
@@ -185,7 +188,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
           const j = await r.json().catch(() => ({}));
           if (!r.ok) throw Object.assign(new Error("create"), { code: j?.error, status: r.status });
           created.push(j.id);
-          made[j.id] = { tpl: g.tpl, recipients: g.recipients.map(({ phone, name, awb }) => ({ phone, name, awb })) };
+          made[j.id] = { tpl: g.tpl, recipients: g.recipients.map(({ phone, name, awb, kind }) => ({ phone, name, awb, kind })) };
           // Penolakan server (mis. duplikat) ikut disebut, tidak disembunyikan.
           for (const rej of j.rejected ?? []) out.push({ page: 0, name: rej.name, reason: rej.reason });
         }
@@ -214,7 +217,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
     try {
       const recipients = old.recipients.map((b) => ({
         ...b,
-        vals: Object.fromEntries(tpl.slots.map((s) => [slotId(s), slotValue(s, b, consts)])),
+        vals: { ...Object.fromEntries(tpl.slots.map((s) => [slotId(s), slotValue(s, b, consts)])), "meta:order": b.kind },
       }));
       const res = await fetch("/api/wa-blast/campaigns", {
         method: "POST",
@@ -255,10 +258,20 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
     });
   }
 
+  /** Hasil pemasangan resi WA dari server saat blast dimulai (send route). */
+  function onBlastStarted(o: { results: unknown[] } | { error: string } | null) {
+    if (!o || !omniItems.length) return;
+    if ("results" in o) setOmni({ state: "done", results: o.results as OmniResult[] });
+    else {
+      const msg = apiErrorMessage(o.error === "omni_not_configured" ? o.error : "omni_failed", locale);
+      setOmni({ state: "error", message: msg });
+    }
+  }
+
   /**
-   * Pasang resi order WA ke omnichannel — setelah blast BENAR-BENAR dimulai
-   * (draft yang ditinggal tidak menulis apa pun). Idempoten di sisi
-   * omnichannel: resi yang sudah terpasang dijawab "already".
+   * Coba lagi dari layar. Pemasangan utama dikerjakan server saat blast
+   * dimulai (dan diulang otomatis bila omnichannel tak terjangkau).
+   * Idempoten di sisi omnichannel: resi yang sudah terpasang dijawab "already".
    */
   async function attachOmni() {
     if (!omniItems.length) return;
@@ -343,7 +356,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
             )}
             {/* Tetap terpasang saat memilih template — kembali tanpa memuat ulang. */}
             <div className={switching ? "hidden" : undefined}>
-              <CampaignRunner campaignIds={ids} onChangeTemplate={openSwitch} onStarted={attachOmni} />
+              <CampaignRunner campaignIds={ids} onChangeTemplate={openSwitch} onStarted={onBlastStarted} />
             </div>
             <OmniPanel omni={omni} t={t} onRetry={attachOmni} />
           </>

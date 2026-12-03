@@ -299,8 +299,9 @@ export function CampaignRunner({
   onFinished?: () => void;
   /** Ada = tombol "Ganti template" tampil di pratinjau (kampanye draft). */
   onChangeTemplate?: (campaignId: string, sample: RecipientRow | null) => void;
-  /** Dipanggil sekali setelah semua kampanye berhasil dimulai. */
-  onStarted?: () => void;
+  /** Dipanggil sekali setelah semua kampanye berhasil dimulai, dengan hasil
+   *  pemasangan resi order WA ke omnichannel dari server (null = tidak ada). */
+  onStarted?: (omni: { results: unknown[] } | { error: string } | null) => void;
 }) {
   const locale = useLocale();
   const t = STR[locale];
@@ -423,15 +424,23 @@ export function CampaignRunner({
   async function sendAll() {
     setBusy(true);
     try {
+      const omniResults: unknown[] = [];
+      let omniError: string | null = null;
+      let omniSeen = false;
       for (const id of campaignIds) {
         const res = await fetch(`/api/wa-blast/campaigns/${id}/send`, { method: "POST" });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw Object.assign(new Error("send"), { code: json?.error, status: res.status });
+        if (json?.omni) {
+          omniSeen = true;
+          if (json.omni.ok) omniResults.push(...(json.omni.results ?? []));
+          else omniError = String(json.omni.error ?? "omni_failed");
+        }
       }
       setAsk(false);
       setPhase("running");
       toast.success(`${t.started} — ${total.queued} ${t.messages}`);
-      onStarted?.();
+      onStarted?.(!omniSeen ? null : omniError && !omniResults.length ? { error: omniError } : { results: omniResults });
       await load(false);
     } catch (e) {
       const err = e as { code?: string; status?: number };

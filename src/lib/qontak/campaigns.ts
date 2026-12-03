@@ -63,6 +63,9 @@ export function parseCreateInput(body: unknown): CreateInput | null {
     if (x.vals && typeof x.vals === "object") {
       for (const [k, v] of Object.entries(x.vals as Record<string, unknown>)) {
         if (/^(body|button):\d+$/.test(k)) vals[k] = String(v ?? "").slice(0, 1000);
+        // Penanda blast resi: order Shopify atau order WA (lib/receipt/omni-tracking.ts).
+        // Bukan slot template — pratinjau & parameter Qontak hanya membaca body:/button:.
+        else if (k === "meta:order" && (v === "wa" || v === "shopify")) vals[k] = v;
       }
     }
     recipients.push({
