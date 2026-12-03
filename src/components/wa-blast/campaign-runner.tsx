@@ -292,12 +292,15 @@ export function CampaignRunner({
   mode = "preview",
   onFinished,
   onChangeTemplate,
+  onStarted,
 }: {
   campaignIds: string[];
   mode?: "preview" | "status";
   onFinished?: () => void;
   /** Ada = tombol "Ganti template" tampil di pratinjau (kampanye draft). */
   onChangeTemplate?: (campaignId: string, sample: RecipientRow | null) => void;
+  /** Dipanggil sekali setelah semua kampanye berhasil dimulai. */
+  onStarted?: () => void;
 }) {
   const locale = useLocale();
   const t = STR[locale];
@@ -428,6 +431,7 @@ export function CampaignRunner({
       setAsk(false);
       setPhase("running");
       toast.success(`${t.started} — ${total.queued} ${t.messages}`);
+      onStarted?.();
       await load(false);
     } catch (e) {
       const err = e as { code?: string; status?: number };

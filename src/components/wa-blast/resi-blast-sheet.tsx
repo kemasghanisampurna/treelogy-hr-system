@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { AlertTriangle, ChevronDown, Loader2, PackageCheck, RotateCw, Sparkles } from "lucide-react";
 import { apiErrorMessage } from "@/lib/api-error";
 import { displayWaPhone, normalizeWaPhone, PHONE_PROBLEM_TEXT } from "@/lib/qontak/phone";
 import { courierKey, humanTemplateName, RESI_TEMPLATE_BY_COURIER, slotId, type WaTemplate } from "@/lib/qontak/template";
@@ -21,7 +21,17 @@ export interface ResiBlastItem {
   courier: string | null;
   /** Nomor resi dari barcode/teks PDF, atau sudah dicentang "diperiksa". */
   awbConfirmed: boolean;
+  /** Tercocok ke order Shopify. Bukan = order WA → resinya dipasang ke omnichannel. */
+  shopify?: boolean;
 }
+
+type OmniItem = { ref: string; awb: string; courier: string; phone: string; name: string };
+type OmniResult = { ref: string; awb: string; outcome: string; orderId?: string; note?: string };
+type OmniState =
+  | { state: "idle" }
+  | { state: "busy" }
+  | { state: "done"; results: OmniResult[] }
+  | { state: "error"; message: string };
 
 /** "SITI AMINAH" → "Siti Aminah" — label kurir mencetak huruf besar semua,
  *  dan "Halo Kak SITI AMINAH!" terasa seperti dibentak. Nama yang sudah
@@ -48,6 +58,13 @@ const T = {
     page: "hal.",
     autoFixed: "nomor dirapikan otomatis",
     switched: "Template diganti ke",
+    omniBusy: "Memasang resi order WhatsApp ke omnichannel…",
+    omniTitle: "Resi order WhatsApp di omnichannel",
+    omniAttached: "terpasang, status jadi Dikirim & dilacak Klik Resi",
+    omniAlready: "sudah terpasang sebelumnya",
+    omniMissing: "tidak ketemu order WA-nya",
+    omniFailed: "gagal tersimpan",
+    omniRetry: "Coba lagi",
   },
   en: {
     title: "WhatsApp tracking blast",
@@ -64,6 +81,13 @@ const T = {
     page: "p.",
     autoFixed: "numbers fixed automatically",
     switched: "Template changed to",
+    omniBusy: "Attaching WhatsApp-order waybills in omnichannel…",
+    omniTitle: "WhatsApp-order waybills in omnichannel",
+    omniAttached: "attached, now Shipped & tracked by Klik Resi",
+    omniAlready: "already attached",
+    omniMissing: "no matching WhatsApp order",
+    omniFailed: "not saved",
+    omniRetry: "Retry",
   },
 };
 
@@ -89,6 +113,9 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
   const [bases, setBases] = useState<Record<string, { tpl: WaTemplate; recipients: Base[] }>>({});
   const [switching, setSwitching] = useState<{ id: string; sample: SwitchSample | null } | null>(null);
   const [switchBusy, setSwitchBusy] = useState(false);
+  // Resi order WA (tanpa order Shopify) yang ikut di-blast → dipasang ke omnichannel saat blast dimulai.
+  const [omniItems, setOmniItems] = useState<OmniItem[]>([]);
+  const [omni, setOmni] = useState<OmniState>({ state: "idle" });
   // Satu batch draft per pembukaan sheet — bukan per render.
   const started = useRef(false);
   const snapshot = useMemo(() => (open ? items : []), [open, items]);
@@ -98,6 +125,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
       started.current = false;
       setIds(null); setExcluded([]); setFixed([]); setError(null); setShowExcluded(false);
       setTemplates([]); setBases({}); setSwitching(null);
+      setOmniItems([]); setOmni({ state: "idle" });
       return;
     }
     if (started.current) return;
@@ -113,6 +141,7 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
 
         const out: { page: number; name: string; reason: string }[] = [];
         const rapi: { page: number; from: string; to: string }[] = [];
+        const wa: OmniItem[] = [];
         const groups = new Map<string, { tpl: WaTemplate; recipients: { phone: string; name: string; awb: string; vals: Record<string, string> }[] }>();
         for (const it of snapshot) {
           const name = tidyName(it.name);
@@ -138,7 +167,9 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
           // luar negeri (65…, 60…) tak bisa dibedakan dari nomor lokal rusak.
           g.recipients.push({ phone: "+" + p.phone, name, awb, vals });
           groups.set(tpl.id, g);
+          if (!it.shopify) wa.push({ ref: `hal ${it.page}`, awb, courier: ck.toLowerCase(), phone: "+" + p.phone, name });
         }
+        setOmniItems(wa);
         setExcluded(out);
         setFixed(rapi);
         if (!groups.size) { setIds([]); return; }
@@ -224,6 +255,31 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
     });
   }
 
+  /**
+   * Pasang resi order WA ke omnichannel — setelah blast BENAR-BENAR dimulai
+   * (draft yang ditinggal tidak menulis apa pun). Idempoten di sisi
+   * omnichannel: resi yang sudah terpasang dijawab "already".
+   */
+  async function attachOmni() {
+    if (!omniItems.length) return;
+    setOmni({ state: "busy" });
+    try {
+      const res = await fetch("/api/receipt-sales/omni-tracking", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: omniItems }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error("omni"), { code: j?.error, status: res.status });
+      setOmni({ state: "done", results: j.results as OmniResult[] });
+    } catch (e) {
+      const err = e as { code?: string; status?: number };
+      const msg = apiErrorMessage(err.code ?? "omni_failed", locale, err.status);
+      setOmni({ state: "error", message: msg });
+      toastRef.current.error(msg);
+    }
+  }
+
   const groupsExcluded = useMemo(() => {
     const m = new Map<string, typeof excluded>();
     for (const x of excluded) m.set(x.reason, [...(m.get(x.reason) ?? []), x]);
@@ -287,11 +343,61 @@ export function ResiBlastSheet({ open, onClose, items }: { open: boolean; onClos
             )}
             {/* Tetap terpasang saat memilih template — kembali tanpa memuat ulang. */}
             <div className={switching ? "hidden" : undefined}>
-              <CampaignRunner campaignIds={ids} onChangeTemplate={openSwitch} />
+              <CampaignRunner campaignIds={ids} onChangeTemplate={openSwitch} onStarted={attachOmni} />
             </div>
+            <OmniPanel omni={omni} t={t} onRetry={attachOmni} />
           </>
         )}
       </div>
     </Sheet>
+  );
+}
+
+function OmniPanel({ omni, t, onRetry }: { omni: OmniState; t: (typeof T)["id"]; onRetry: () => void }) {
+  if (omni.state === "idle") return null;
+  if (omni.state === "busy") {
+    return (
+      <p className="flex items-center gap-2 rounded-2xl border border-line px-4 py-3 text-sm text-forest-700" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" /> {t.omniBusy}
+      </p>
+    );
+  }
+  if (omni.state === "error") {
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-clay-soft/50 px-4 py-3 text-sm text-[#8c3c1f]">
+        <span>{omni.message}</span>
+        <button type="button" onClick={onRetry} className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium underline">
+          <RotateCw className="h-3.5 w-3.5" /> {t.omniRetry}
+        </button>
+      </div>
+    );
+  }
+  const by = (o: string[]) => omni.results.filter((r) => o.includes(r.outcome));
+  const attached = by(["attached"]);
+  const already = by(["already"]);
+  const missing = by(["not_found", "invalid"]);
+  const failed = by(["failed", "unconfirmed"]);
+  return (
+    <div className="space-y-1.5 rounded-2xl border border-line px-4 py-3 text-sm">
+      <p className="flex items-center gap-1.5 font-medium text-forest-700"><PackageCheck className="h-4 w-4" /> {t.omniTitle}</p>
+      {attached.length > 0 && (
+        <p className="text-xs text-forest-700">
+          <span className="font-semibold">{attached.length}</span> {t.omniAttached}: {attached.slice(0, 20).map((r) => r.orderId).join(", ")}
+          {attached.some((r) => r.note) && <span className="block text-muted">{attached.filter((r) => r.note).slice(0, 5).map((r) => `${r.orderId}: ${r.note}`).join(" · ")}</span>}
+        </p>
+      )}
+      {already.length > 0 && <p className="text-xs text-muted"><span className="font-semibold">{already.length}</span> {t.omniAlready}</p>}
+      {missing.length > 0 && (
+        <p className="text-xs text-[#8a6512]">
+          <span className="font-semibold">{missing.length}</span> {t.omniMissing}: {missing.slice(0, 10).map((r) => `${r.ref} (${r.note ?? r.awb})`).join(" · ")}
+        </p>
+      )}
+      {failed.length > 0 && (
+        <p className="text-xs text-[#8c3c1f]">
+          <span className="font-semibold">{failed.length}</span> {t.omniFailed}: {failed.slice(0, 10).map((r) => `${r.orderId ?? r.ref} (${r.note ?? ""})`).join(" · ")}
+          <button type="button" onClick={onRetry} className="ml-2 cursor-pointer font-medium underline">{t.omniRetry}</button>
+        </p>
+      )}
+    </div>
   );
 }

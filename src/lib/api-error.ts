@@ -191,6 +191,8 @@ const MESSAGES: Record<string, Msg> = {
   qontak_unauthorized: { id: "Qontak menolak kredensial. Periksa CLIENT_ID_QONTAK / CLIENT_SECRET_QONTAK.", en: "Qontak rejected the credentials. Check CLIENT_ID_QONTAK / CLIENT_SECRET_QONTAK." },
   qontak_rate_limited: { id: "Batas kirim Qontak (60/menit) sedang penuh. Coba lagi sebentar.", en: "Qontak's send limit (60/min) is full right now. Try again shortly." },
   qontak_failed: { id: "Gagal menghubungi Qontak. Coba lagi.", en: "Couldn't reach Qontak. Try again." },
+  omni_not_configured: { id: "Sambungan ke omnichannel belum dikonfigurasi (OMNICHANNEL_TRACKING_SECRET).", en: "The omnichannel link isn't configured (OMNICHANNEL_TRACKING_SECRET)." },
+  omni_failed: { id: "Gagal memasang resi WA ke omnichannel. Blast tetap jalan; coba lagi dari tombol di bawah.", en: "Couldn't attach the WhatsApp waybills in omnichannel. The blast still runs; retry from the button below." },
   template_unsupported: { id: "Template ini belum bisa dikirim dari sini (header teks bervariabel / bahasa tidak didukung).", en: "This template can't be sent from here (variable text header / unsupported language)." },
   media_required: { id: "Template ini butuh URL gambar/berkas untuk header-nya.", en: "This template needs an image/file URL for its header." },
   no_channel: { id: "Tidak ada channel WhatsApp aktif di Qontak.", en: "No active WhatsApp channel in Qontak." },

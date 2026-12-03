@@ -1291,6 +1291,8 @@ export function ReceiptSalesView({ canFulfill = false }: { canFulfill?: boolean 
         awb: (e.tracking_number ?? r.fields.tracking_number?.value ?? "").trim(),
         courier: e.courier ?? r.fields.courier?.value ?? null,
         awbConfirmed: r.fields.tracking_number?.confidence === "certain" || Boolean(verified[r.page]),
+        // Tanpa order Shopify = order WA: resinya ikut dipasang ke omnichannel.
+        shopify: Boolean(r.legacyId),
       };
     });
   }, [result, edits, verified]);
