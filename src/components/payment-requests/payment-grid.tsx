@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Download, ExternalLink,
-  FileImage, FileText, Lock, Maximize2, Minimize2, RotateCcw,
+  FileCheck2, FileImage, FileText, Lock, Maximize2, Minimize2, RotateCcw,
 } from "lucide-react";
 import type { PaymentRequest } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
@@ -44,7 +44,8 @@ const STR = {
     open: "Buka detail", noApproval: "Tanpa persetujuan",
     readOnly: "Hanya baca", readOnlyHint: "Excel view hanya baca. Ubah data lewat detail pengajuan.",
     nameBox: "Sel aktif", cellValue: "Isi sel aktif", selectAll: "Pilih semua",
-    attachment: (i: number, n: number) => `Buka lampiran ${i} dari ${n}`,
+    attachment: (i: number, n: number) => `Buka lampiran faktur ${i} dari ${n}`,
+    approvalFile: "Bukti", approvalFileOpen: "Buka bukti persetujuan atasan",
     sortAsc: "Urutkan naik", sortDesc: "Urutkan turun",
     resize: "Ubah lebar kolom",
     grid: "Tabel pengajuan pembayaran",
@@ -64,7 +65,8 @@ const STR = {
     open: "Open details", noApproval: "No approval",
     readOnly: "Read only", readOnlyHint: "Excel view is read only. Change data from the request's details.",
     nameBox: "Active cell", cellValue: "Active cell contents", selectAll: "Select all",
-    attachment: (i: number, n: number) => `Open attachment ${i} of ${n}`,
+    attachment: (i: number, n: number) => `Open invoice file ${i} of ${n}`,
+    approvalFile: "Proof", approvalFileOpen: "Open the manager's approval",
     sortAsc: "Sort ascending", sortDesc: "Sort descending",
     resize: "Resize column",
     grid: "Payment requests table",
@@ -76,7 +78,7 @@ const STR = {
 type GroupKey = "none" | keyof (typeof STR)["id"]["groupBy"];
 type ColKey =
   | "submitted" | "invoiceDate" | "description" | "vendor" | "requester" | "dept" | "kind"
-  | "flow" | "approval" | "amount" | "due" | "files" | "notes";
+  | "flow" | "approval" | "amount" | "due" | "files" | "approvalFile" | "notes";
 
 interface Ctx {
   locale: Locale;
@@ -122,13 +124,16 @@ const COLS: Col[] = [
     value: (r) => r.invoiceDate ?? "", text: (r) => dmy(r.invoiceDate) },
   { key: "flow", label: { id: "Jalur", en: "Flow" }, width: 150,
     value: (r, c) => FLOW_LABEL[c.locale][r.flow], text: (r, c) => FLOW_LABEL[c.locale][r.flow] },
-  { key: "approval", label: { id: "Persetujuan", en: "Approval" }, width: 150,
+  { key: "approval", label: { id: "Status persetujuan", en: "Approval status" }, width: 160,
     value: (r, c) => approvalText(r, c), text: (r, c) => approvalText(r, c) },
   { key: "due", label: { id: "Jatuh tempo", en: "Due date" }, width: 112,
     value: (r) => r.dueDate ?? "", text: (r) => dmy(r.dueDate) },
-  { key: "files", label: { id: "Lampiran", en: "Attachments" }, width: 104,
+  { key: "files", label: { id: "Lampiran faktur", en: "Invoice files" }, width: 130,
     value: (r) => (r.invoicePaths ?? []).length,
     text: (r, c) => (c.links[r.id]?.invoices ?? []).join(" ") },
+  { key: "approvalFile", label: { id: "Bukti persetujuan atasan", en: "Manager's approval" }, width: 184,
+    value: (r) => (r.approvalPath ? 1 : 0),
+    text: (r, c) => c.links[r.id]?.approval ?? "" },
   { key: "notes", label: { id: "Catatan", en: "Notes" }, width: 220,
     value: (r) => (r.moreDetails ?? "").toLowerCase(), text: (r) => r.moreDetails ?? "" },
 ];
@@ -1202,6 +1207,24 @@ function CellBody({
             );
           })}
         </span>
+      );
+    }
+    case "approvalFile": {
+      const href = ctx.links[r.id]?.approval;
+      if (!href) return <span className="text-faint">{t.empty}</span>;
+      // Green, not blue: tells it apart from the invoice files at a glance.
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={t.approvalFileOpen}
+          title={t.approvalFileOpen}
+          className="inline-flex h-6 items-center gap-1 rounded-md border border-forest-200 bg-forest-50 px-1.5 text-[11px] font-semibold text-forest-700 transition-colors hover:border-forest-300 hover:bg-forest-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-400"
+        >
+          <FileCheck2 className="h-3 w-3" aria-hidden />
+          {t.approvalFile}
+        </a>
       );
     }
     default: {
