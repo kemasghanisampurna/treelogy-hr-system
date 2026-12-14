@@ -20,7 +20,7 @@ const STR: Record<Locale, { intro: string; step: (n: string) => string }> = {
 const ICON: Record<PaymentFlow, typeof Zap> = { biasa: Zap, dinas: Plane };
 
 /**
- * Persimpangan sebelum formulir: reimburse biasa (langsung ke sheet) atau
+ * Persimpangan sebelum formulir: reimburse biasa (langsung siap dibayar) atau
  * reimburse dinas (persetujuan dua tahap dulu).
  *
  * Ditampilkan sebagai dua kartu besar, bukan dropdown — pilihan ini menentukan

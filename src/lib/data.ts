@@ -254,9 +254,9 @@ export const mapPaymentRequest = (r: Row): PaymentRequest => ({
   submittedAt: String(r.submitted_at ?? ""),
   flow: (r.flow as PaymentRequest["flow"]) ?? "biasa",
   revisionNote: (r.revision_note as string) ?? null,
-  sheetStatus: (r.sheet_status as PaymentRequest["sheetStatus"]) ?? "pending",
-  sheetError: (r.sheet_error as string) ?? null,
-  sheetSyncedAt: (r.sheet_synced_at as string) ?? null,
+  paidAt: (r.paid_at as string) ?? null,
+  paidBy: (r.paid_by as string) ?? null,
+  paidNote: (r.paid_note as string) ?? null,
   // Baris dari sebelum fitur persetujuan (atau mode demo) dianggap menunggu ops.
   approvalStatus: (r.approval_status as PaymentRequest["approvalStatus"]) ?? "waiting_ops",
   opsApprover: (r.ops_approver as string) ?? null,

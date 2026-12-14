@@ -1,12 +1,12 @@
 "use client";
 
-import { Check, CheckCircle2, Loader2, Paperclip, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
+import { Check, CheckCircle2, CircleDollarSign, Loader2, Paperclip, Send, ShieldCheck, Undo2, X } from "lucide-react";
 import type { PaymentRequest } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
 import { cn, formatDate, rupiah } from "@/lib/utils";
 import {
-  APPROVAL_LABEL, APPROVAL_TONE, DEPT_LABEL, FLOW_LABEL, KIND_LABEL, composeInvoiceLine,
-  eligibleForSheet,
+  APPROVAL_LABEL, APPROVAL_TONE, DEPT_LABEL, FLOW_LABEL, KIND_LABEL, PAY_LABEL, composeInvoiceLine,
+  payable,
 } from "@/lib/payment-request";
 import { useLocale } from "@/components/layout/locale-context";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +23,9 @@ const STR: Record<Locale, Record<string, string>> = {
     amount: "Total nominal", due: "Jatuh tempo", more: "Detail tambahan",
     submitted: "Diajukan", none: "—",
     invoices: "Lampiran faktur", approval: "Bukti persetujuan atasan",
-    sheetStatus: "Status Google Sheet", synced: "Sudah masuk sheet", failed: "Belum masuk sheet",
-    resend: "Kirim ulang ke sheet", resending: "Mengirim…", sheetError: "Sebab terakhir",
+    payStatus: "Pembayaran", paidOn: "Dibayar", paidBy: "Ditandai oleh", paidVia: "Via",
+    unpaidHint: "Finance menandai lunas setelah uangnya ditransfer.",
+    unmark: "Batalkan tanda lunas", saving: "Menyimpan…",
     flow: "Alur persetujuan",
     stepSubmitted: "Diajukan",
     stepOps: "Persetujuan Tahap 1 (Ops/GA)",
@@ -34,7 +35,7 @@ const STR: Record<Locale, Record<string, string>> = {
     hintAfterOps: "Menyusul setelah tahap 1 disetujui.",
     byPrefix: "Disetujui", rejPrefix: "Ditolak",
     actionHintOps: "Persetujuan Anda = tahap 1 dari 2. Setelah ini pengajuan menunggu Finance.",
-    actionHintFinal: "Persetujuan Anda bersifat FINAL — barisnya langsung dikirim ke Google Sheet keuangan.",
+    actionHintFinal: "Persetujuan Anda bersifat FINAL — setelah ini pengajuan siap dibayar.",
     approve: "Setujui", reject: "Tolak", deciding: "Menyimpan…",
   },
   en: {
@@ -44,8 +45,9 @@ const STR: Record<Locale, Record<string, string>> = {
     amount: "Total amount", due: "Due date", more: "More details",
     submitted: "Submitted", none: "—",
     invoices: "Invoice attachments", approval: "Dept. head approval",
-    sheetStatus: "Google Sheet status", synced: "Written to the sheet", failed: "Not in the sheet",
-    resend: "Resend to the sheet", resending: "Sending…", sheetError: "Last reason",
+    payStatus: "Payment", paidOn: "Paid", paidBy: "Marked by", paidVia: "Via",
+    unpaidHint: "Finance marks it paid once the money is transferred.",
+    unmark: "Remove paid mark", saving: "Saving…",
     flow: "Approval flow",
     stepSubmitted: "Submitted",
     stepOps: "Step-1 Approval (Ops/GA)",
@@ -55,7 +57,7 @@ const STR: Record<Locale, Record<string, string>> = {
     hintAfterOps: "Follows once step 1 is approved.",
     byPrefix: "Approved by", rejPrefix: "Rejected by",
     actionHintOps: "Your approval is step 1 of 2. The request then awaits Finance.",
-    actionHintFinal: "Your approval is FINAL — the row is written to the finance Google Sheet right away.",
+    actionHintFinal: "Your approval is FINAL — the request is then ready to be paid.",
     approve: "Approve", reject: "Reject", deciding: "Saving…",
   },
 };
@@ -76,7 +78,8 @@ export function PaymentDetail({
   canRevise,
   busy,
   decideBusy,
-  onResend,
+  onMarkPaid,
+  onUnmarkPaid,
   onApprove,
   onReject,
   onRevise,
@@ -89,7 +92,8 @@ export function PaymentDetail({
   canRevise: boolean;
   busy: boolean;
   decideBusy: boolean;
-  onResend: () => void;
+  onMarkPaid: () => void;
+  onUnmarkPaid: () => void;
   onApprove: () => void;
   onReject: () => void;
   onRevise: () => void;
@@ -116,7 +120,7 @@ export function PaymentDetail({
 
   return (
     <div className="animate-flip-in space-y-4">
-      {/* Judul: baris persis seperti yang tercatat di sheet keuangan */}
+      {/* Judul: ringkasan pengajuan dalam satu baris */}
       <div>
         <p className="text-xs font-medium text-faint">{t.sheetLine}</p>
         <h3 className="mt-0.5 font-display text-lg font-semibold leading-tight text-ink">
@@ -132,6 +136,53 @@ export function PaymentDetail({
           )}
         </div>
       </div>
+
+      {/* Pembayaran: menggantikan "Finance Remarks" di sheet lama. */}
+      {payable(r) && (
+        <div className={cn(
+          "rounded-2xl border p-3.5",
+          r.paidAt ? "border-forest-200 bg-forest-50/60" : "border-line bg-panel",
+        )}>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-semibold uppercase tracking-wide text-faint">{t.payStatus}</span>
+            {r.paidAt ? (
+              <Badge tone="matcha" className="!px-2 !py-0.5 !text-[10px]">
+                <CheckCircle2 className="h-3 w-3" /> {PAY_LABEL[locale].paid}
+              </Badge>
+            ) : (
+              <Badge tone="neutral" className="!px-2 !py-0.5 !text-[10px]">{PAY_LABEL[locale].unpaid}</Badge>
+            )}
+          </div>
+          {r.paidAt ? (
+            <dl className="mt-2.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              {r.paidNote && (<><dt className="text-xs text-faint">{t.paidVia}</dt><dd className="font-semibold text-forest-800">{r.paidNote}</dd></>)}
+              <dt className="text-xs text-faint">{t.paidOn}</dt>
+              <dd className="text-ink">{formatDate(r.paidAt, "long", locale)}</dd>
+              {r.paidBy && (<><dt className="text-xs text-faint">{t.paidBy}</dt><dd className="text-ink">{r.paidBy}</dd></>)}
+            </dl>
+          ) : (
+            <p className="mt-1.5 text-xs text-muted">{t.unpaidHint}</p>
+          )}
+          {canManage && (
+            r.paidAt ? (
+              <button
+                type="button"
+                onClick={onUnmarkPaid}
+                disabled={busy}
+                className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted transition-colors hover:bg-sand hover:text-ink disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
+                {busy ? t.saving : t.unmark}
+              </button>
+            ) : (
+              <Button size="sm" className="mt-3 w-full" onClick={onMarkPaid} disabled={busy}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CircleDollarSign className="h-4 w-4" />}
+                {PAY_LABEL[locale].markPaid}
+              </Button>
+            )
+          )}
+        </div>
+      )}
 
       {dinas && (
         <RevisionBanner
@@ -238,32 +289,6 @@ export function PaymentDetail({
         <Row label={t.submitted}>{formatDate(r.submittedAt, "long", locale)}</Row>
       </div>
 
-      {/* Status salinan ke sheet — hanya setelah barisnya memang boleh masuk. */}
-      {eligibleForSheet(r) && (
-      <div className="rounded-2xl border border-line bg-panel p-3.5">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-faint">{t.sheetStatus}</span>
-          {r.sheetStatus === "synced" ? (
-            <Badge tone="matcha" className="!px-2 !py-0.5 !text-[10px]">
-              <CheckCircle2 className="h-3 w-3" /> {t.synced}
-            </Badge>
-          ) : (
-            <Badge tone="clay" className="!px-2 !py-0.5 !text-[10px]">{t.failed}</Badge>
-          )}
-        </div>
-        {r.sheetStatus !== "synced" && r.sheetError && (
-          <p className="mt-2 break-words border-t border-line pt-2 text-[11px] text-muted">
-            <span className="font-medium">{t.sheetError}:</span> {r.sheetError}
-          </p>
-        )}
-        {r.sheetStatus !== "synced" && canManage && (
-          <Button variant="outline" size="sm" className="mt-3 w-full" onClick={onResend} disabled={busy}>
-            <RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} />
-            {busy ? t.resending : t.resend}
-          </Button>
-        )}
-      </div>
-      )}
     </div>
   );
 }

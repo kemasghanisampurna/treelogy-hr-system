@@ -95,7 +95,7 @@ export function PaymentForm({
   employeeId: string;
   name: string;
   email: string;
-  onSaved: (saved: PaymentRequest, sheet: { ok: boolean; reason?: string }) => void;
+  onSaved: (saved: PaymentRequest) => void;
   onCancel: () => void;
 }) {
   const locale = useLocale();
@@ -171,7 +171,7 @@ export function PaymentForm({
         toast.error(apiErrorMessage(data?.error, locale, res.status));
         return;
       }
-      onSaved(data.request as PaymentRequest, data.sheet ?? { ok: false });
+      onSaved(data.request as PaymentRequest);
     } catch {
       toast.error(t.connection);
     } finally {
@@ -225,7 +225,7 @@ export function PaymentForm({
         </Field>
       )}
 
-      {/* Satu kelompok, tiga isian. Di sheet ketiganya disatukan kembali menjadi
+      {/* Satu kelompok, tiga isian. Di ringkasan ketiganya disatukan kembali menjadi
           satu kolom — pratinjau di bawah memperlihatkan hasil persisnya. */}
       <fieldset className="space-y-3 rounded-2xl border border-line bg-cream/40 p-3">
         <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-faint">

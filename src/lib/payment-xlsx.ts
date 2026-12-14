@@ -2,7 +2,7 @@
 // ExcelJS di-import dinamis agar tidak membebani bundle halaman.
 import type { PaymentFlow, PaymentRequest } from "./types";
 import type { Locale } from "./i18n";
-import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL } from "./payment-request";
+import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL, payText, payable } from "./payment-request";
 import { witaToday } from "./utils";
 import { saveBlobAsFile } from "./download";
 
@@ -44,7 +44,7 @@ const STR: Record<Locale, Record<string, string>> = {
     no: "No", submitted: "Waktu ajukan", dept: "Departemen", requester: "Pengaju",
     email: "Email", kind: "Jenis", flow: "Jalur", approval: "Status persetujuan",
     invoiceDate: "Tgl invoice", desc: "Deskripsi",
-    vendor: "Vendor", amount: "Nominal", due: "Jatuh tempo", more: "Detail tambahan",
+    vendor: "Vendor", amount: "Nominal", pay: "Pembayaran", due: "Jatuh tempo", more: "Detail tambahan",
     files: "Jml lampiran", invoiceLink: "Tautan faktur", approvalLink: "Tautan persetujuan",
     grandTotal: "TOTAL",
     byDept: "Per departemen", byKind: "Per jenis", byFlow: "Per jalur",
@@ -59,7 +59,7 @@ const STR: Record<Locale, Record<string, string>> = {
     no: "No", submitted: "Submitted", dept: "Department", requester: "Requester",
     email: "Email", kind: "Type", flow: "Flow", approval: "Approval status",
     invoiceDate: "Invoice date", desc: "Description",
-    vendor: "Vendor", amount: "Amount", due: "Due date", more: "More details",
+    vendor: "Vendor", amount: "Amount", pay: "Payment", due: "Due date", more: "More details",
     files: "Files", invoiceLink: "Invoice link", approvalLink: "Approval link",
     grandTotal: "TOTAL",
     byDept: "By department", byKind: "By type", byFlow: "By flow",
@@ -131,6 +131,7 @@ export async function exportPaymentXlsx(opts: PaymentXlsxOptions): Promise<numbe
     { label: t.desc, width: 38 },
     { label: t.vendor, width: 20 },
     { label: t.amount, width: 16, money: true },
+    { label: t.pay, width: 22 },
     { label: t.due, width: 12 },
     { label: t.more, width: 24 },
     { label: t.files, width: 8, num: true },
@@ -192,6 +193,7 @@ export async function exportPaymentXlsx(opts: PaymentXlsxOptions): Promise<numbe
       r.description,
       r.vendorName ?? "",
       r.totalAmount,
+      payable(r) ? payText(r, locale) : "",
       r.dueDate ?? "",
       r.moreDetails ?? "",
       (r.invoicePaths ?? []).length,

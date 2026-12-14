@@ -46,7 +46,7 @@ export function Input({
   onWheel,
   onKeyDown,
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement>) {
+}: React.ComponentProps<"input">) {
   const angka = props.type === "number";
   return (
     <input

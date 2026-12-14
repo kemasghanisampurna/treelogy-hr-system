@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, ChevronRight, Layers, List, Pencil, Plane, Plus, ReceiptText, RefreshCw, Search, Table2, Zap } from "lucide-react";
+import { ChevronRight, Layers, List, Pencil, Plane, Plus, ReceiptText, Search, Table2, Zap } from "lucide-react";
 import type { PaymentFlow, PaymentRequest } from "@/lib/types";
 import type { FlowFilter } from "@/lib/payment-xlsx";
 import type { Locale } from "@/lib/i18n";
@@ -10,7 +10,7 @@ import { apiErrorMessage } from "@/lib/api-error";
 import { cn, formatDate, rupiah } from "@/lib/utils";
 import {
   APPROVAL_LABEL, APPROVAL_STATUSES, APPROVAL_TONE, DEPT_LABEL, FLOW_LABEL, KIND_LABEL,
-  composeInvoiceLine, eligibleForSheet,
+  PAY_LABEL, composeInvoiceLine, payable,
 } from "@/lib/payment-request";
 import { useLocale } from "@/components/layout/locale-context";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,7 @@ import { PaymentGrid } from "./payment-grid";
 import { PaymentForm } from "./payment-form";
 import { FlowChooser } from "./flow-chooser";
 import { RejectDialog } from "@/components/ui/reject-dialog";
+import { MarkPaidDialog, PaidStatus, paidViaSuggestions } from "./payment-paid";
 
 /** Tautan lampiran bertanda tangan, dihitung di server, dikunci per pengajuan. */
 export type PaymentFileLinks = Record<string, { invoices: string[]; approval: string }>;
@@ -38,16 +39,11 @@ const STR: Record<Locale, Record<string, any>> = {
     emptyHint: "Nama & email terisi otomatis. Anda cukup melengkapi rincian dan melampirkan faktur.",
     emptyCta: "Buat pengajuan pertama",
     emptyFiltered: "Tidak ada pengajuan yang cocok.",
-    colRequest: "Pengajuan", colDept: "Departemen", colAmount: "Nominal", colSheet: "Google Sheet",
-    synced: "Masuk sheet", failed: "Belum masuk sheet",
-    retry: "Kirim ulang ke sheet", retried: "Berhasil masuk Google Sheet ✓",
-    alreadyInSheet: "Ternyata sudah masuk sheet — tampilan diperbarui ✓",
-    retryAll: "Kirim ulang semua", retryingAll: "Mengirim ulang…",
-    retryAllDone: (ok: number, n: number) => `${ok} dari ${n} baris masuk sheet ✓`,
-    retryAllFail: "Belum ada yang berhasil masuk sheet — periksa koneksi sheet.",
-    createdSheetOk: "Pengajuan terkirim & masuk Google Sheet ✓",
-    createdSheetFail: "Pengajuan tersimpan, tapi belum masuk Google Sheet.",
-    notConfigured: "Google Sheet belum tersambung — pengajuan tetap tersimpan dan bisa dikirim ke sheet begitu kredensial diisi.",
+    colRequest: "Pengajuan", colDept: "Departemen", colAmount: "Nominal", colPay: "Pembayaran",
+    unpaidShort: "belum dibayar",
+    markedPaid: (via: string) => (via ? `Ditandai lunas via ${via} ✓` : "Ditandai lunas ✓"),
+    unmarkedPaid: "Tanda lunas dibatalkan.",
+    groupPay: "Pembayaran", groupApproval: "Persetujuan (dinas)",
     chooseTitle: "Jenis Pengajuan",
     createdDinas: "Pengajuan dinas terkirim — menunggu persetujuan Ops ✓",
     reviseTitle: "Revisi Pengajuan Dinas",
@@ -79,16 +75,11 @@ const STR: Record<Locale, Record<string, any>> = {
     emptyHint: "Name & email fill themselves in. You only add the details and attach the invoice.",
     emptyCta: "Create the first request",
     emptyFiltered: "No matching requests.",
-    colRequest: "Request", colDept: "Department", colAmount: "Amount", colSheet: "Google Sheet",
-    synced: "In sheet", failed: "Not in sheet",
-    retry: "Resend to sheet", retried: "Written to Google Sheet ✓",
-    alreadyInSheet: "It was already in the sheet — the view has caught up ✓",
-    retryAll: "Resend all", retryingAll: "Resending…",
-    retryAllDone: (ok: number, n: number) => `${ok} of ${n} rows written to the sheet ✓`,
-    retryAllFail: "None made it into the sheet — check the sheet connection.",
-    createdSheetOk: "Submitted & written to Google Sheet ✓",
-    createdSheetFail: "Saved, but not yet written to the Google Sheet.",
-    notConfigured: "Google Sheet isn't connected — requests are still stored and can be pushed once credentials are set.",
+    colRequest: "Request", colDept: "Department", colAmount: "Amount", colPay: "Payment",
+    unpaidShort: "unpaid",
+    markedPaid: (via: string) => (via ? `Marked paid via ${via} ✓` : "Marked paid ✓"),
+    unmarkedPaid: "Paid mark removed.",
+    groupPay: "Payment", groupApproval: "Approval (business trip)",
     chooseTitle: "Request Type",
     createdDinas: "Business-trip request submitted — awaiting Ops approval ✓",
     reviseTitle: "Revise Business-Trip Request",
@@ -115,7 +106,7 @@ const MAX_STAGGER = 8;
 const VIEW_KEY = "payment-view-mode";
 const COLS =
   "grid-cols-[minmax(0,1fr)_auto] " +
-  "xl:grid-cols-[minmax(0,1fr)_minmax(0,140px)_minmax(0,150px)_minmax(0,140px)_16px]";
+  "xl:grid-cols-[minmax(0,1fr)_minmax(0,140px)_minmax(0,150px)_minmax(0,190px)_16px]";
 
 export function PaymentView({
   requests,
@@ -126,7 +117,6 @@ export function PaymentView({
   email,
   canManage,
   canApproveOps,
-  sheetsConnected,
 }: {
   requests: PaymentRequest[];
   fileLinks: PaymentFileLinks;
@@ -134,11 +124,10 @@ export function PaymentView({
   employeeId: string | null;
   name: string;
   email: string;
-  /** Finance/HR — melihat semua, memutus tahap AKHIR, & kirim ulang ke sheet. */
+  /** Finance/HR — melihat semua, memutus tahap AKHIR, & menandai lunas. */
   canManage: boolean;
   /** Penyetuju tahap 1 jalur dinas (payment.approve_ops — Ops/GA). */
   canApproveOps: boolean;
-  sheetsConnected: boolean;
 }) {
   const locale = useLocale();
   const t = STR[locale];
@@ -171,8 +160,9 @@ export function PaymentView({
     }
   }
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** Pengajuan yang sedang ditandai lunas / dibatalkan. */
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [retryingAll, setRetryingAll] = useState(false);
+  const [paying, setPaying] = useState<PaymentRequest | null>(null);
   /** Jalur yang dipilih di persimpangan; null = pemilih masih tampil. */
   const [flow, setFlow] = useState<PaymentFlow | null>(null);
   /** Pengajuan dinas yang sedang diperbaiki pengaju setelah ditolak. */
@@ -186,7 +176,10 @@ export function PaymentView({
     const q = query.trim().toLowerCase();
     return list.filter((r) => {
       if (dept !== "all" && r.department !== dept) return false;
-      if (status !== "all" && r.approvalStatus !== status) return false;
+      // Satu saringan, dua makna: status bayar, atau tahap persetujuan dinas.
+      if (status === "unpaid") { if (!payable(r) || r.paidAt) return false; }
+      else if (status === "paid") { if (!r.paidAt) return false; }
+      else if (status !== "all" && r.approvalStatus !== status) return false;
       if (!q) return true;
       return [r.description, r.vendorName ?? "", r.requesterName, r.email].some((f) => f.toLowerCase().includes(q));
     });
@@ -208,10 +201,8 @@ export function PaymentView({
 
   const total = useMemo(() => filtered.reduce((s, r) => s + r.totalAmount, 0), [filtered]);
   const selected = list.find((x) => x.id === selectedId) ?? null;
-  const belum = useMemo(
-    () => filtered.filter((r) => eligibleForSheet(r) && r.sheetStatus !== "synced").length,
-    [filtered],
-  );
+  const belum = useMemo(() => filtered.filter((r) => payable(r) && !r.paidAt).length, [filtered]);
+  const viaSuggestions = useMemo(() => paidViaSuggestions(list), [list]);
   const antre = useMemo(
     () => ({
       ops: filtered.filter((r) => r.approvalStatus === "waiting_ops").length,
@@ -253,7 +244,6 @@ export function PaymentView({
       setList((cur) => cur.map((x) => (x.id === saved.id ? saved : x)));
       if (action === "reject") toast.success(t.rejectedOk);
       else if (saved.approvalStatus === "waiting_finance") toast.success(t.opsApprovedOk);
-      else if (data.sheet?.ok === false) toast.error(t.createdSheetFail);
       else toast.success(t.approvedOk);
       router.refresh();
     } catch {
@@ -264,32 +254,24 @@ export function PaymentView({
     }
   }
 
-  /** Kirim ulang baris yang gagal masuk sheet (anti-duplikat dijaga server). */
-  async function retry(r: PaymentRequest) {
+  /** Tandai lunas (dengan catatan "via") atau batalkan — Finance/HR. */
+  async function setPaid(r: PaymentRequest, paid: boolean, note = "") {
     setBusyId(r.id);
     try {
       const res = await fetch("/api/payment-requests", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: r.id }),
+        body: JSON.stringify({ id: r.id, paid, note }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!data.request) {
+      if (!res.ok || !data.request) {
         toast.error(apiErrorMessage(data?.error, locale, res.status));
         return;
       }
-      setList((cur) => cur.map((x) => (x.id === r.id ? (data.request as PaymentRequest) : x)));
-      if (data.error === "already_synced") {
-        // Layarnya yang tertinggal, bukan datanya. Barisnya sudah ikut
-        // diperbarui di atas, jadi tandanya berubah hijau saat itu juga.
-        toast.success(t.alreadyInSheet);
-      } else if (data.ok) {
-        toast.success(t.retried);
-      } else {
-        // Sebab kegagalan diterjemahkan, bukan ditempel mentah. Kode seperti
-        // "claim_failed" tidak berarti apa-apa bagi orang yang membacanya.
-        toast.error(`${t.createdSheetFail} ${apiErrorMessage(data.reason, locale)}`.trim());
-      }
+      const saved = data.request as PaymentRequest;
+      setList((cur) => cur.map((x) => (x.id === saved.id ? saved : x)));
+      toast.success(paid ? t.markedPaid(saved.paidNote ?? "") : t.unmarkedPaid);
+      setPaying(null);
       router.refresh();
     } catch {
       toast.error(t.connection);
@@ -298,51 +280,8 @@ export function PaymentView({
     }
   }
 
-  /**
-   * Kirim ulang SEMUA baris yang belum masuk sheet, satu per satu (berurutan —
-   * webhook Apps Script tidak suka diserbu paralel, dan urutan baris di sheet
-   * jadi ikut rapi sesuai waktu pengajuan).
-   */
-  async function retryAll() {
-    const antre = list.filter((r) => eligibleForSheet(r) && r.sheetStatus !== "synced");
-    if (antre.length === 0) return;
-    setRetryingAll(true);
-    let ok = 0;
-    try {
-      for (const r of antre) {
-        try {
-          const res = await fetch("/api/payment-requests", {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: r.id }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (data.request) {
-            const saved = data.request as PaymentRequest;
-            setList((cur) => cur.map((x) => (x.id === saved.id ? saved : x)));
-            // "Sudah masuk sheet" bukan kegagalan — barisnya memang sudah ada
-            // di sana, dan layar inilah yang baru saja menyusul kebenarannya.
-            if (data.ok || data.error === "already_synced") ok++;
-          }
-        } catch {
-          /* lanjut ke baris berikutnya — satu gagal tidak menghentikan sisanya */
-        }
-      }
-      if (ok > 0) toast.success(t.retryAllDone(ok, antre.length));
-      else toast.error(t.retryAllFail);
-      router.refresh();
-    } finally {
-      setRetryingAll(false);
-    }
-  }
   return (
     <div className="space-y-3">
-      {!sheetsConnected && (
-        <p className="flex items-start gap-2 rounded-2xl border border-gold/40 bg-gold-soft/50 px-3.5 py-2.5 text-xs text-[#8a6512]">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {t.notConfigured}
-        </p>
-      )}
-
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
@@ -355,16 +294,22 @@ export function PaymentView({
               <option key={k} value={k}>{v}</option>
             ))}
           </Select>
-          {/* Status persetujuan hanya ada pada jalur dinas — menyodorkannya saat
-              tab "Reimburse Biasa" aktif hanya akan membingungkan. */}
-          {flowFilter !== "biasa" && (
-            <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t.allStatus} className="min-w-0 sm:w-44">
-              <option value="all">{t.allStatus}</option>
-              {APPROVAL_STATUSES.map((v) => (
-                <option key={v} value={v}>{APPROVAL_LABEL[locale][v]}</option>
-              ))}
-            </Select>
-          )}
+          {/* Status bayar berlaku untuk semua jalur; tahap persetujuan hanya ada
+              pada jalur dinas, jadi kelompok itu disembunyikan di tab "Biasa". */}
+          <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t.allStatus} className="min-w-0 sm:w-44">
+            <option value="all">{t.allStatus}</option>
+            <optgroup label={t.groupPay}>
+              <option value="unpaid">{PAY_LABEL[locale].unpaid}</option>
+              <option value="paid">{PAY_LABEL[locale].paid}</option>
+            </optgroup>
+            {flowFilter !== "biasa" && (
+              <optgroup label={t.groupApproval}>
+                {APPROVAL_STATUSES.map((v) => (
+                  <option key={v} value={v}>{APPROVAL_LABEL[locale][v]}</option>
+                ))}
+              </optgroup>
+            )}
+          </Select>
           {/* Excel view: daftar yang sama sebagai spreadsheet untuk ditata. Unduh
               .xlsx pindah ke dalamnya, jadi tidak ada fitur yang hilang. */}
           <Button
@@ -403,7 +348,7 @@ export function PaymentView({
               setFlowFilter(id);
               // Saringan status ikut disembunyikan pada jalur biasa — jangan
               // tinggalkan saringan tak terlihat yang diam-diam menyembunyikan baris.
-              if (id === "biasa") setStatus("all");
+              if (id === "biasa" && status !== "paid" && status !== "unpaid") setStatus("all");
             }}
             className={cn(
               // min-h-11 = 44px, ambang nyaman untuk ditekan jempol di ponsel.
@@ -448,21 +393,17 @@ export function PaymentView({
             <span className="font-medium text-sky tabular-nums">{antre.finance} {t.waitingFinanceShort}</span>
           </>
         )}
-        {belum > 0 && (
+        {belum > 0 && status !== "unpaid" && (
           <>
             <span className="text-line">·</span>
-            <span className="font-medium text-clay tabular-nums">{belum} {t.failed.toLowerCase()}</span>
-            {/* Satu klik membereskan seluruh sisa — tak perlu buka baris satu-satu. */}
-            {canManage && (
-              <button
-                onClick={retryAll}
-                disabled={retryingAll}
-                className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 font-medium text-muted transition-colors hover:bg-sand hover:text-ink disabled:opacity-50"
-              >
-                <RefreshCw className={cn("h-3.5 w-3.5", retryingAll && "animate-spin")} />
-                {retryingAll ? t.retryingAll : t.retryAll}
-              </button>
-            )}
+            {/* Satu klik menyaring ke yang belum dibayar. */}
+            <button
+              type="button"
+              onClick={() => setStatus("unpaid")}
+              className="cursor-pointer rounded font-medium text-clay tabular-nums underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-400"
+            >
+              {belum} {t.unpaidShort}
+            </button>
           </>
         )}
       </div>
@@ -471,7 +412,10 @@ export function PaymentView({
         <PaymentGrid
           rows={filtered}
           fileLinks={fileLinks}
+          canManage={canManage}
+          busyId={busyId}
           onOpen={setSelectedId}
+          onMarkPaid={setPaying}
           onDownload={() => setExportOpen(true)}
         />
       ) : filtered.length === 0 ? (
@@ -493,7 +437,7 @@ export function PaymentView({
             <span>{t.colRequest}</span>
             <span>{t.colDept}</span>
             <span className="text-right">{t.colAmount}</span>
-            <span>{t.colSheet}</span>
+            <span>{t.colPay}</span>
             <span />
           </div>
           <div className="divide-y divide-line">
@@ -501,7 +445,7 @@ export function PaymentView({
               // Tombol revisi jadi SAUDARA baris (tombol di dalam tombol tidak sah).
               <div key={r.id} className="flex items-center">
               {/* Baris bisa ditekan, tapi bukan <button>: di dalamnya ada tombol
-                  kirim ulang, dan tombol di dalam tombol tidak sah (React gagal
+                  "Tandai lunas", dan tombol di dalam tombol tidak sah (React gagal
                   hidrasi). Enter/Spasi tetap membuka detail. */}
               <div
                 role="button"
@@ -535,38 +479,14 @@ export function PaymentView({
                   {rupiah(r.totalAmount)}
                 </span>
 
-                {/* Status per baris: sudah masuk sheet keuangan atau belum. */}
-                <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 xl:justify-start">
-                  {/* Jalur dinas: status persetujuan dulu — itu yang menentukan
-                      kapan barisnya boleh masuk sheet. */}
+                {/* Status per baris: tahap persetujuan (dinas), lalu status bayar. */}
+                <span className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 xl:justify-start">
                   {r.flow === "dinas" && r.approvalStatus !== "approved" && (
                     <Badge tone={APPROVAL_TONE[r.approvalStatus]} dot className="!px-2 !py-0.5 !text-[10px]">
                       {APPROVAL_LABEL[locale][r.approvalStatus]}
                     </Badge>
                   )}
-                  {!eligibleForSheet(r) ? null : r.sheetStatus === "synced" ? (
-                    <Badge tone="matcha" className="!px-2 !py-0.5 !text-[10px]">
-                      <CheckCircle2 className="h-3 w-3" /> {t.synced}
-                    </Badge>
-                  ) : (
-                    <>
-                      <Badge tone="clay" className="!px-2 !py-0.5 !text-[10px]">{t.failed}</Badge>
-                      {canManage && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            retry(r);
-                          }}
-                          disabled={busyId === r.id}
-                          title={r.sheetError ?? undefined}
-                          aria-label={t.retry}
-                          className="cursor-pointer rounded-lg p-1 text-muted transition-colors hover:bg-sand hover:text-ink disabled:opacity-50"
-                        >
-                          <RefreshCw className={cn("h-3.5 w-3.5", busyId === r.id && "animate-spin")} />
-                        </button>
-                      )}
-                    </>
-                  )}
+                  <PaidStatus r={r} canManage={canManage} busy={busyId === r.id} onMark={() => setPaying(r)} />
                 </span>
                 <ChevronRight className="hidden h-4 w-4 shrink-0 text-faint xl:block" />
               </div>
@@ -599,7 +519,8 @@ export function PaymentView({
             canRevise={canRevise(selected)}
             busy={busyId === selected.id}
             decideBusy={decideBusyId === selected.id}
-            onResend={() => retry(selected)}
+            onMarkPaid={() => setPaying(selected)}
+            onUnmarkPaid={() => setPaid(selected, false)}
             onApprove={() => decide(selected, "approve")}
             onReject={() => setRejecting(selected)}
             onRevise={() => {
@@ -640,13 +561,11 @@ export function PaymentView({
             employeeId={employeeId}
             name={name}
             email={email}
-            onSaved={(saved, sheet) => {
+            onSaved={(saved) => {
               setOpen(false);
               setFlow(null);
               setList((cur) => [saved, ...cur]);
-              if (saved.flow === "dinas") toast.success(t.createdDinas);
-              else if (sheet.ok) toast.success(t.createdSheetOk);
-              else toast.error(t.createdSheetFail);
+              toast.success(saved.flow === "dinas" ? t.createdDinas : t.created);
               router.refresh();
             }}
             onCancel={() => {
@@ -676,6 +595,14 @@ export function PaymentView({
           />
         )}
       </Sheet>
+
+      <MarkPaidDialog
+        request={paying}
+        suggestions={viaSuggestions}
+        busy={paying !== null && busyId === paying.id}
+        onCancel={() => setPaying(null)}
+        onConfirm={(note) => paying && setPaid(paying, true, note)}
+      />
 
       <RejectDialog
         open={rejecting !== null}

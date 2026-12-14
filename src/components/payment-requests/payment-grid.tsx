@@ -8,12 +8,13 @@ import {
 import type { PaymentRequest } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
 import { cn, formatDate, monthLabel, rupiah } from "@/lib/utils";
-import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL } from "@/lib/payment-request";
+import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL, PAY_LABEL, payText, payable } from "@/lib/payment-request";
 import { useLocale } from "@/components/layout/locale-context";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import type { PaymentFileLinks } from "./payment-view";
+import { PaidStatus } from "./payment-paid";
 
 /* ============================================================
    Excel view: the same filtered list as a spreadsheet, for organizing.
@@ -33,7 +34,8 @@ import type { PaymentFileLinks } from "./payment-view";
 const STR = {
   id: {
     group: "Kelompokkan", groupNone: "Tanpa kelompok",
-    groupBy: { dept: "Departemen", kind: "Jenis", requester: "Pengaju", month: "Bulan pengajuan", flow: "Jalur" },
+    groupBy: { pay: "Status bayar", dept: "Departemen", kind: "Jenis", requester: "Pengaju", month: "Bulan pengajuan", flow: "Jalur" },
+    notPayable: "Menunggu persetujuan",
     columns: "Kolom", reset: "Atur ulang tampilan",
     full: "Layar penuh", exitFull: "Keluar layar penuh",
     download: "Unduh .xlsx",
@@ -54,7 +56,8 @@ const STR = {
   },
   en: {
     group: "Group", groupNone: "No grouping",
-    groupBy: { dept: "Department", kind: "Type", requester: "Requester", month: "Month submitted", flow: "Flow" },
+    groupBy: { pay: "Payment status", dept: "Department", kind: "Type", requester: "Requester", month: "Month submitted", flow: "Flow" },
+    notPayable: "Awaiting approval",
     columns: "Columns", reset: "Reset layout",
     full: "Full screen", exitFull: "Exit full screen",
     download: "Download .xlsx",
@@ -78,12 +81,15 @@ const STR = {
 type GroupKey = "none" | keyof (typeof STR)["id"]["groupBy"];
 type ColKey =
   | "submitted" | "invoiceDate" | "description" | "vendor" | "requester" | "dept" | "kind"
-  | "flow" | "approval" | "amount" | "due" | "files" | "approvalFile" | "notes";
+  | "flow" | "approval" | "amount" | "pay" | "due" | "files" | "approvalFile" | "notes";
 
 interface Ctx {
   locale: Locale;
   t: (typeof STR)[Locale];
   links: PaymentFileLinks;
+  canManage: boolean;
+  busyId: string | null;
+  onMarkPaid: (r: PaymentRequest) => void;
 }
 
 interface Col {
@@ -114,6 +120,10 @@ const COLS: Col[] = [
     value: (r) => (r.vendorName ?? "").toLowerCase(), text: (r) => r.vendorName ?? "" },
   { key: "amount", label: { id: "Nominal", en: "Amount" }, width: 136, align: "right",
     value: (r) => r.totalAmount, text: (r) => String(r.totalAmount) },
+  // Seperti "Finance Remarks" di sheet lama: lunas + lewat apa.
+  { key: "pay", label: { id: "Pembayaran", en: "Payment" }, width: 190,
+    value: (r) => (r.paidAt ? `2 ${(r.paidNote ?? "").toLowerCase()}` : payable(r) ? "1" : "0"),
+    text: (r, c) => (payable(r) ? payText(r, c.locale) : "") },
   { key: "requester", label: { id: "Pengaju", en: "Requester" }, width: 170,
     value: (r) => r.requesterName.toLowerCase(), text: (r) => r.requesterName },
   { key: "dept", label: { id: "Departemen", en: "Department" }, width: 130,
@@ -189,18 +199,28 @@ const toRange = (a: Pos, b: Pos): Range => ({
 export function PaymentGrid({
   rows,
   fileLinks,
+  canManage,
+  busyId,
   onOpen,
+  onMarkPaid,
   onDownload,
 }: {
   rows: PaymentRequest[];
   fileLinks: PaymentFileLinks;
+  /** Finance/HR: tombol "Tandai lunas" di kolom Pembayaran. */
+  canManage: boolean;
+  busyId: string | null;
   onOpen: (id: string) => void;
+  onMarkPaid: (r: PaymentRequest) => void;
   onDownload: () => void;
 }) {
   const locale = useLocale();
   const t = STR[locale];
   const toast = useToast();
-  const ctx: Ctx = useMemo(() => ({ locale, t, links: fileLinks }), [locale, t, fileLinks]);
+  const ctx: Ctx = useMemo(
+    () => ({ locale, t, links: fileLinks, canManage, busyId, onMarkPaid }),
+    [locale, t, fileLinks, canManage, busyId, onMarkPaid],
+  );
 
   // The grid only mounts after a click (or after the page has hydrated), so
   // reading localStorage here cannot cause a hydration mismatch.
@@ -277,6 +297,10 @@ export function PaymentGrid({
         case "kind": return [r.kind, KIND_LABEL[locale][r.kind]];
         case "requester": return [r.requesterName, r.requesterName];
         case "flow": return [r.flow, FLOW_LABEL[locale][r.flow]];
+        case "pay":
+          return r.paidAt ? ["2paid", PAY_LABEL[locale].paid]
+            : payable(r) ? ["1unpaid", PAY_LABEL[locale].unpaid]
+            : ["3na", t.notPayable];
         case "month": {
           const m = witaMonth(r.submittedAt);
           return [m, monthLabel(m, locale)];
@@ -309,7 +333,9 @@ export function PaymentGrid({
       groups.set(k, g);
     }
     const keys = [...groups.keys()].sort((a, b) =>
-      prefs.group === "month" ? b.localeCompare(a) : groups.get(a)!.label.localeCompare(groups.get(b)!.label, "id"),
+      prefs.group === "month" ? b.localeCompare(a)
+        : prefs.group === "pay" ? a.localeCompare(b) // belum dibayar dulu
+        : groups.get(a)!.label.localeCompare(groups.get(b)!.label, "id"),
     );
     let n = 0;
     for (const k of keys) {
@@ -1209,6 +1235,17 @@ function CellBody({
         </span>
       );
     }
+    case "pay":
+      if (!payable(r)) return <span className="text-faint">{t.empty}</span>;
+      return (
+        <PaidStatus
+          r={r}
+          compact
+          canManage={ctx.canManage}
+          busy={ctx.busyId === r.id}
+          onMark={() => ctx.onMarkPaid(r)}
+        />
+      );
     case "approvalFile": {
       const href = ctx.links[r.id]?.approval;
       if (!href) return <span className="text-faint">{t.empty}</span>;

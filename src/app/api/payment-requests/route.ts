@@ -2,15 +2,16 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { mapPaymentRequest } from "@/lib/data";
 import { getSessionUser } from "@/lib/auth";
-import { notifyPermissionHolders } from "@/lib/notify";
+import { notifyPermissionHolders, pushNotifications } from "@/lib/notify";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { isValidUploadedPath } from "@/lib/storage-path";
 import { rupiah } from "@/lib/utils";
 import { can } from "@/lib/auth";
-import { sheetsMode } from "@/lib/sheets";
 import { notifyPermissionHolders as notifyHolders } from "@/lib/notify";
 import { revisionGuard, revisionReset } from "@/lib/revision";
-import { DEPARTMENTS, KINDS, MAX_INVOICE_FILES, PAYMENT_FLOWS, composeInvoiceLine, eligibleForSheet } from "@/lib/payment-request";
-import { salinKeSheet } from "./sheet-sync";
+import {
+  DEPARTMENTS, KINDS, MAX_INVOICE_FILES, PAID_NOTE_MAX, PAYMENT_FLOWS, composeInvoiceLine, payable,
+} from "@/lib/payment-request";
 import type { PaymentDept, PaymentFlow, PaymentKind } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -104,7 +105,6 @@ export async function POST(request: Request) {
       flow,
       // Jalur biasa langsung final; jalur dinas menunggu persetujuan Ops dulu.
       approval_status: flow === "dinas" ? "waiting_ops" : "approved",
-      sheet_status: "pending",
     })
     .select("*")
     .single();
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
   const saved = mapPaymentRequest(data);
   const ringkas = `${composeInvoiceLine(saved)} · ${rupiah(saved.totalAmount)}`;
 
-  // Jalur DINAS: belum masuk sheet — panggil dulu penyetuju tahap 1.
+  // Jalur DINAS: panggil dulu penyetuju tahap 1.
   if (flow === "dinas") {
     await notifyHolders(
       "payment.approve_ops",
@@ -125,13 +125,10 @@ export async function POST(request: Request) {
       },
       { excludeEmployeeId: user.employeeId },
     );
-    return NextResponse.json({ ok: true, request: saved, sheet: { ok: true, ditunda: true } });
+    return NextResponse.json({ ok: true, request: saved });
   }
 
-  // Jalur BIASA: salin ke Google Sheet keuangan sekarang juga. Kegagalan di sini
-  // tidak membatalkan pengajuan — barisnya aman dan bisa dikirim ulang.
-  const result = await salinKeSheet(saved, new URL(request.url).origin);
-
+  // Jalur BIASA: langsung siap dibayar — kabari Finance.
   await notifyPermissionHolders(
     "payment.manage",
     {
@@ -143,16 +140,7 @@ export async function POST(request: Request) {
     { excludeEmployeeId: user.employeeId },
   );
 
-  return NextResponse.json({
-    ok: true,
-    request: {
-      ...saved,
-      sheetStatus: result.ok ? "synced" : "failed",
-      sheetError: result.ok ? null : result.reason,
-      sheetSyncedAt: result.ok ? new Date().toISOString() : null,
-    },
-    sheet: result.ok ? { ok: true } : { ok: false, reason: result.reason, mode: sheetsMode() },
-  });
+  return NextResponse.json({ ok: true, request: saved });
 }
 
 // ---- Revisi oleh PENGAJU setelah ditolak (jalur dinas) ----
@@ -231,52 +219,68 @@ export async function PUT(request: Request) {
   return NextResponse.json({ ok: true, request: saved });
 }
 
-// ---- Kirim ulang baris yang gagal masuk sheet (Finance/HR) ----
+// ---- Tandai LUNAS / batalkan (Finance/HR) ----
+//
+// Menggantikan kolom "Finance Remarks" di Google Sheet lama: Finance menandai
+// pengajuan sudah dibayar beserta lewat apa (BLU PC, HANA, BCA, …).
 export async function PATCH(request: Request) {
-  let body: { id?: string };
+  let body: { id?: string; paid?: boolean; note?: string };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   if (!body.id) return NextResponse.json({ error: "id_required" }, { status: 400 });
+  if (typeof body.paid !== "boolean") return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  const note = (body.note ?? "").trim().replace(/\s+/g, " ");
+  if (note.length > PAID_NOTE_MAX) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 
-  const supabase = await createClient();
-  if (!supabase) return NextResponse.json({ error: "unavailable" }, { status: 503 });
-
-  // Wajib diperiksa di sini: status ditulis memakai service role, jadi RLS tidak
-  // menjaga endpoint ini. Tanpa pemeriksaan, siapa pun bisa menambah baris sheet.
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!can(user, "payment.manage") && !can(user, "employees.manage")) {
     return NextResponse.json({ error: "forbidden_or_failed" }, { status: 403 });
   }
 
+  // Hak sudah diperiksa di atas; tulisnya lewat service role supaya sama untuk
+  // Finance (payment.manage) dan HR (employees.manage). Pemicu di database
+  // tetap menolak siapa pun selain itu yang mencoba mengubah kolom lunas.
+  const admin = createAdminClient();
+  const supabase = admin ?? (await createClient());
+  if (!supabase) return NextResponse.json({ error: "unavailable" }, { status: 503 });
+
   const { data: row } = await supabase.from("payment_requests").select("*").eq("id", body.id).maybeSingle();
   if (!row) return NextResponse.json({ error: "not_found" }, { status: 404 });
-
-  // Penjaga anti-duplikat: baris yang sudah masuk sheet tidak dikirim lagi.
-  //
-  // Barisnya IKUT dikembalikan, bukan hanya kode kesalahan. Layar yang meminta
-  // kirim-ulang biasanya sedang menampilkan keadaan lama — kalau jawabannya cuma
-  // "sudah masuk", tandanya tetap merah dan orangnya menekan lagi dan lagi.
-  // Dengan mengirim barisnya, tampilannya langsung ikut terkoreksi.
-  if (row.sheet_status === "synced") {
-    return NextResponse.json({ error: "already_synced", request: mapPaymentRequest(row) }, { status: 409 });
-  }
-  // Jalur dinas baru boleh masuk sheet setelah persetujuan akhir.
   const current = mapPaymentRequest(row);
-  if (!eligibleForSheet(current)) {
-    return NextResponse.json({ error: "not_ops_approved", request: current }, { status: 400 });
+  if (body.paid && !payable(current)) {
+    return NextResponse.json({ error: "not_payable_yet", request: current }, { status: 400 });
   }
 
-  const result = await salinKeSheet(current, new URL(request.url).origin);
-  const { data } = await supabase.from("payment_requests").select("*").eq("id", body.id).maybeSingle();
-  if (!data) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const { data, error } = await supabase
+    .from("payment_requests")
+    .update(
+      body.paid
+        ? { paid_at: new Date().toISOString(), paid_by: user.name, paid_note: note || null }
+        : { paid_at: null, paid_by: null, paid_note: null },
+    )
+    .eq("id", body.id)
+    .select("*")
+    .maybeSingle();
+  if (error || !data) return NextResponse.json({ error: "forbidden_or_failed" }, { status: 403 });
+  const saved = mapPaymentRequest(data);
 
-  return NextResponse.json({
-    ok: result.ok,
-    request: mapPaymentRequest(data),
-    reason: result.ok ? null : result.reason,
-  });
+  // Pengaju diberi kabar uangnya sudah dibayar (bukan saat dibatalkan).
+  if (body.paid && !current.paidAt && saved.employeeId && saved.employeeId !== user.employeeId) {
+    await pushNotifications([
+      {
+        employeeId: saved.employeeId,
+        type: "payment",
+        tone: "paid",
+        title: "Pengajuan pembayaran sudah dibayar",
+        body: `${composeInvoiceLine(saved)} · ${rupiah(saved.totalAmount)}${note ? ` · via ${note}` : ""}`,
+        href: "/payment-requests",
+      },
+    ]);
+  }
+
+  return NextResponse.json({ ok: true, request: saved });
 }

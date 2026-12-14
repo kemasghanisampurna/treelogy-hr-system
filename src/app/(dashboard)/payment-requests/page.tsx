@@ -4,7 +4,6 @@ import { PaymentView, type PaymentFileLinks } from "@/components/payment-request
 import { can, getSessionUser } from "@/lib/auth";
 import { getPaymentRequests } from "@/lib/data";
 import { signedFileUrl } from "@/lib/file-link";
-import { sheetsMode } from "@/lib/sheets";
 import { witaToday } from "@/lib/utils";
 
 export const metadata = { title: "Pengajuan Pembayaran — Treelogy Workspace" };
@@ -50,7 +49,6 @@ export default async function PaymentRequestsPage() {
         canApproveOps={
           can(user, "payment.approve_ops") || can(user, "payment.manage") || can(user, "employees.manage")
         }
-        sheetsConnected={sheetsMode() !== "none"}
       />
     </div>
   );

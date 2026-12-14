@@ -340,16 +340,11 @@ export type PaymentKind =
 
 /**
  * Jalur pengajuan pembayaran, dipilih SEBELUM mengisi form:
- *  · biasa — langsung tercatat & masuk Google Sheet keuangan.
- *  · dinas — persetujuan dua tahap (Ops/GA → Finance) dulu, baru masuk sheet.
+ *  · biasa — langsung tercatat, siap dibayar Finance.
+ *  · dinas — persetujuan dua tahap (Ops/GA → Finance) dulu, baru siap dibayar.
  * Isian formulirnya sama persis untuk keduanya.
  */
 export type PaymentFlow = "biasa" | "dinas";
-
-/** Status penyalinan baris ke Google Sheet keuangan — bukan status persetujuan. */
-/** "sending" = giliran penulisan sedang dipegang satu permintaan; lihat
- *  ambilGiliranSheet() — statusnya sementara, hanya beberapa detik. */
-export type SheetSyncStatus = "pending" | "synced" | "failed" | "sending";
 
 /**
  * Status persetujuan. Pengajuan pembayaran TIDAK memakai antrean persetujuan
@@ -383,10 +378,11 @@ export interface PaymentRequest {
   flow: PaymentFlow;
   /** Alasan penolakan yang memicu revisi (jalur dinas). */
   revisionNote?: string | null;
-  /** Sudah tersalin ke Google Sheet keuangan atau belum. */
-  sheetStatus: SheetSyncStatus;
-  sheetError?: string | null;
-  sheetSyncedAt?: string | null;
+  /** Ditandai lunas oleh Finance/HR (menggantikan "Finance Remarks" di sheet lama). */
+  paidAt?: string | null;
+  paidBy?: string | null;
+  /** Dibayar lewat apa, mis. "BLU PC", "HANA", "BCA". */
+  paidNote?: string | null;
   approvalStatus: PaymentApprovalStatus;
   opsApprover?: string | null;
   opsApprovedAt?: string | null;

@@ -76,12 +76,12 @@ export const FLOW_LABEL: Record<Locale, Record<PaymentFlow, string>> = {
 
 export const FLOW_HINT: Record<Locale, Record<PaymentFlow, string>> = {
   id: {
-    biasa: "Langsung tercatat dan masuk Google Sheet keuangan — tanpa menunggu persetujuan.",
-    dinas: "Biaya perjalanan dinas. Disetujui Ops/GA dulu, lalu Finance, baru masuk sheet.",
+    biasa: "Langsung tercatat dan siap dibayar Finance — tanpa menunggu persetujuan.",
+    dinas: "Biaya perjalanan dinas. Disetujui Ops/GA dulu, lalu Finance, baru dibayar.",
   },
   en: {
-    biasa: "Recorded immediately and written to the finance Google Sheet — no approval queue.",
-    dinas: "Business-trip expenses. Approved by Ops/GA then Finance before reaching the sheet.",
+    biasa: "Recorded immediately and ready for Finance to pay — no approval queue.",
+    dinas: "Business-trip expenses. Approved by Ops/GA then Finance before payment.",
   },
 };
 
@@ -115,9 +115,27 @@ export const APPROVAL_TONE: Record<PaymentApprovalStatus, Tone> = {
   rejected: "clay",
 };
 
-/** Baris jalur dinas baru boleh masuk sheet setelah persetujuan akhir. */
-export function eligibleForSheet(r: Pick<PaymentRequest, "flow" | "approvalStatus">): boolean {
+/* ---- Pembayaran: ditandai lunas oleh Finance/HR ---- */
+
+/** Siap dibayar: jalur biasa langsung, jalur dinas setelah persetujuan akhir. */
+export function payable(r: Pick<PaymentRequest, "flow" | "approvalStatus">): boolean {
   return r.flow === "biasa" || r.approvalStatus === "approved";
+}
+
+/** Saran "dibayar via" — rekening/kas yang biasa dipakai Finance di sheet lama. */
+export const PAID_VIA_DEFAULTS = ["BLU PC", "HANA", "BCA", "Petty cash"];
+export const PAID_NOTE_MAX = 80;
+
+export const PAY_LABEL: Record<Locale, { paid: string; unpaid: string; via: string; markPaid: string }> = {
+  id: { paid: "Lunas", unpaid: "Belum dibayar", via: "via", markPaid: "Tandai lunas" },
+  en: { paid: "Paid", unpaid: "Unpaid", via: "via", markPaid: "Mark as paid" },
+};
+
+/** Teks status bayar untuk salin/ekspor, mis. "Lunas via BLU PC". */
+export function payText(r: Pick<PaymentRequest, "paidAt" | "paidNote">, locale: Locale): string {
+  const l = PAY_LABEL[locale];
+  if (!r.paidAt) return l.unpaid;
+  return r.paidNote ? `${l.paid} ${l.via} ${r.paidNote}` : l.paid;
 }
 
 /** Jenis yang ditulis ke sheet: "Other" ditulis apa adanya beserta keterangannya. */

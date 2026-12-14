@@ -5,7 +5,6 @@ import { can, getSessionUser } from "@/lib/auth";
 import { notifyPermissionHolders, pushNotifications } from "@/lib/notify";
 import { rupiah } from "@/lib/utils";
 import { composeInvoiceLine } from "@/lib/payment-request";
-import { salinKeSheet } from "../sheet-sync";
 
 export const runtime = "nodejs";
 
@@ -16,9 +15,8 @@ export const runtime = "nodejs";
  *  · waiting_ops     → butuh payment.approve_ops (Admin Operasional/GA).
  *  · waiting_finance → butuh payment.manage (Finance).
  *
- * Persetujuan AKHIR sekaligus menyalin baris ke Google Sheet keuangan — itulah
- * momen pengajuan dinas "sampai ke Finance". Kegagalan penyalinan tidak
- * membatalkan persetujuan; barisnya bisa dikirim ulang seperti biasa.
+ * Persetujuan AKHIR membuat pengajuan siap dibayar — itulah momen pengajuan
+ * dinas "sampai ke Finance", yang lalu menandainya lunas.
  *
  * Empat mata: tidak ada yang boleh memutus pengajuannya sendiri, dan kedua
  * tahap wajib ditandatangani orang yang berbeda.
@@ -99,9 +97,8 @@ export async function POST(request: Request) {
     .maybeSingle();
   if (error || !data) return NextResponse.json({ error: "forbidden_or_failed" }, { status: 403 });
 
-  let saved = mapPaymentRequest(data);
+  const saved = mapPaymentRequest(data);
   const ringkas = `${composeInvoiceLine(saved)} · ${rupiah(saved.totalAmount)}`;
-  let sheet: { ok: boolean; reason?: string } = { ok: true };
 
   if (saved.approvalStatus === "waiting_finance") {
     // Lolos tahap 1 → giliran Finance beraksi; pengaju diberi kabar kemajuan.
@@ -128,15 +125,7 @@ export async function POST(request: Request) {
       ]);
     }
   } else if (saved.approvalStatus === "approved") {
-    // Persetujuan AKHIR → baru sekarang barisnya masuk Google Sheet keuangan.
-    const result = await salinKeSheet(saved, new URL(request.url).origin);
-    sheet = result.ok ? { ok: true } : { ok: false, reason: result.reason };
-    saved = {
-      ...saved,
-      sheetStatus: result.ok ? "synced" : "failed",
-      sheetError: result.ok ? null : result.reason,
-      sheetSyncedAt: result.ok ? now : null,
-    };
+    // Persetujuan AKHIR → siap dibayar; Finance menandainya lunas nanti.
     if (saved.employeeId) {
       await pushNotifications([
         {
@@ -162,5 +151,5 @@ export async function POST(request: Request) {
     ]);
   }
 
-  return NextResponse.json({ ok: true, request: saved, sheet });
+  return NextResponse.json({ ok: true, request: saved });
 }
