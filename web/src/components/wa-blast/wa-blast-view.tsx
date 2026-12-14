@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import type { Locale } from "@/lib/i18n";
 import { apiErrorMessage } from "@/lib/api-error";
-import { parseCsv, parseXlsx } from "@/lib/eligible-customers/parse";
+import { parseCsv, parseXlsx } from "@/lib/sheet";
 import { displayWaPhone, normalizeWaPhone, PHONE_FIX_TEXT, PHONE_PROBLEM_TEXT, type PhoneFix } from "@/lib/qontak/phone";
 import { humanTemplateName, renderPreview, slotId, type TemplateSlot, type WaTemplate } from "@/lib/qontak/template";
 import { cn } from "@/lib/utils";

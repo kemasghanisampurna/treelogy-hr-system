@@ -1,7 +1,9 @@
 # Checklist cutover: Next.js (Vercel) → Astro + Rust (VPS)
 
 Status per 14 Des 2026 (commit 32b653b, branch `rewrite/astro-rust`):
-- **Port:** 22 halaman sudah diport dan live paralel di https://hris.treelogy-services.my.id.
+- **Port:** 20 halaman sudah diport dan live paralel di https://hris.treelogy-services.my.id.
+  Menu Pelanggan Eligible dan Review Marketplace sengaja dihapus dari aplikasi VPS (14 Des 2026,
+  migrasi `0110`). Tabel dan datanya tetap ada untuk aplikasi Next.
 - **Data:** satu database Supabase dipakai oleh kedua aplikasi.
 - **Job:** job terjadwal di VPS masih **mati** (`JOBS_ENABLED=false`), jadi Vercel dan pg_cron yang
   menjalankannya.
@@ -11,7 +13,7 @@ Cutover = memindahkan pengguna dan job ke VPS, lalu mematikan Vercel. Kerjakan b
 ## A. Uji penerimaan (sebelum cutover, oleh pengguna)
 - [ ] Login di VPS dengan akun HR dan akun karyawan biasa.
 - [ ] Coba tiap menu: absensi (clock in/out + selfie), cuti, lembur, pembayaran, karyawan,
-      payroll, perjalanan dinas, dokumen, surat, inventaris, receipt sales, ulasan, WA blast.
+      payroll, perjalanan dinas, dokumen, surat, inventaris, receipt sales, WA blast.
 - [ ] Bandingkan angka dashboard dan payroll dengan aplikasi Next untuk periode yang sama.
 - [ ] Laporkan bug. Perbaikan di-deploy dengan `deploy/deploy.sh`.
 
@@ -25,8 +27,7 @@ Setelah mengisi, jalankan `sudo systemctl restart treelogy-hris-api`.
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push (kunci **sama** dengan Vercel agar langganan lama tetap berlaku) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail kode lupa sandi |
 | `OTP_SECRET` | hash kode lupa sandi (sama dengan Vercel) |
-| `STORE_NAME`, `ADMIN_API_KEY`, `ADMIN_API_KEY_COMBINED_DISCOUNT`, `COMBINED_DISCOUNT_API_URL`, `COMBINED_DISCOUNT_ADMIN_SECRET` | Shopify: receipt sales, pelanggan eligible, ulasan |
-| `TOKOPEDIA_INGEST_SECRET` (+ opsional `TOKOPEDIA_MIN_INTERVAL_HOURS`) | ingest ulasan dari mesin luar |
+| `STORE_NAME`, `ADMIN_API_KEY` | Shopify: receipt sales |
 | `CLIENT_ID_QONTAK`, `CLIENT_SECRET_QONTAK` | WA blast |
 | `OMNICHANNEL_API_URL`, `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
 | `CRON_SECRET` | memanggil `/api/cron/*` dengan tangan (`Authorization: Bearer …`) |

@@ -379,27 +379,6 @@ pub fn iso_date(ms: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// `toISOString()` of an instant.
-///
-/// # Arguments
-///
-/// * `ms` - Milliseconds since the epoch.
-///
-/// # Returns
-///
-/// `YYYY-MM-DDTHH:MM:SS.mmmZ`.
-pub fn iso_datetime(ms: i64) -> String {
-    let rem = ms.rem_euclid(DAY_MS);
-    format!(
-        "{}T{:02}:{:02}:{:02}.{:03}Z",
-        iso_date(ms),
-        rem / 3_600_000,
-        rem / 60_000 % 60,
-        rem / 1000 % 60,
-        rem % 1000
-    )
-}
-
 /// `toUTCString()` of an instant (RFC 7231 date, for signed requests).
 ///
 /// # Arguments
@@ -449,7 +428,6 @@ mod tests {
             parse_iso_ms("2026-12-14T03:04:05.5Z"),
             Some(1_797_206_400_000 + 11_045_500)
         );
-        assert_eq!(iso_datetime(1_797_206_400_000 + 11_045_500), "2026-12-14T03:04:05.500Z");
         assert_eq!(parse_iso_ms("08/09/2026"), None);
         assert_eq!(parse_iso_ms("2026-13-01"), None);
         assert_eq!(

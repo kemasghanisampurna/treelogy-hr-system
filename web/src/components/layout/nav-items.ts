@@ -1,5 +1,4 @@
 import {
-  BadgePercent,
   CalendarClock,
   CalendarDays,
   CalendarOff,
@@ -13,7 +12,6 @@ import {
   Plane,
   ReceiptText,
   ScanBarcode,
-  Star,
   ShieldCheck,
   Timer,
   Users,
@@ -56,8 +54,6 @@ const ITEMS: Record<string, NavItem> = {
   "/receipt-sales": { href: "/receipt-sales", label: "Receipt Sales", labelEn: "Receipt Sales", icon: ScanBarcode, perm: "receipt.view" },
   // Blast WhatsApp sengaja TIDAK jadi menu: blast resi sudah ada di alur
   // Receipt Sales (ResiBlastSheet). Halaman /wa-blast tetap bisa dibuka lewat URL.
-  "/tokopedia-reviews": { href: "/tokopedia-reviews", label: "Review Marketplace", labelEn: "Marketplace Reviews", icon: Star, perm: "reviews.view" },
-  "/eligible-customers": { href: "/eligible-customers", label: "Pelanggan Eligible", labelEn: "Eligible Customers", icon: BadgePercent, perm: "customers.view" },
   "/access": { href: "/access", label: "Peran & Akses", labelEn: "Roles & Access", icon: ShieldCheck, perm: "access.roles" },
   // Super-admin-only menus (gated by the synthetic SUPERADMIN_PERM). Add future
   // special menus here with `perm: SUPERADMIN_PERM`.
@@ -91,8 +87,6 @@ export const PORTED = new Set<string>([
   "/letters",
   "/inventory",
   "/receipt-sales",
-  "/eligible-customers",
-  "/tokopedia-reviews",
   "/wa-blast",
 ]);
 
@@ -126,8 +120,8 @@ export function audienceFromPermissions(permissions: string[]): Audience {
 // Order by real-world usage frequency for each audience (Hick's Law + Serial Position:
 // most-used first = primacy; rarely-used config last).
 const ORDER: Record<Audience, string[]> = {
-  ops: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/employees", "/org-structure", "/shifts", "/holidays", "/travel", "/payment-requests", "/receipt-sales", "/tokopedia-reviews", "/eligible-customers", "/inventory", "/documents", "/letters", "/access", "/super-admin"],
-  self: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/holidays", "/shifts", "/travel", "/payment-requests", "/receipt-sales", "/tokopedia-reviews", "/eligible-customers", "/inventory", "/documents", "/letters", "/employees", "/org-structure", "/access", "/super-admin"],
+  ops: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/employees", "/org-structure", "/shifts", "/holidays", "/travel", "/payment-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/access", "/super-admin"],
+  self: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/holidays", "/shifts", "/travel", "/payment-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/employees", "/org-structure", "/access", "/super-admin"],
 };
 
 // Most-frequent destinations for the mobile thumb-zone bar (4 = sweet spot).

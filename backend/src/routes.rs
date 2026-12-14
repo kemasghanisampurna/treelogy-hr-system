@@ -43,15 +43,11 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest a slow integration request may take (as on Vercel, where these ran up to 300 s).
 const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Routes that call outside services in long loops (review pulls, Shopify fulfilment, PDF reading).
+/// Routes that call outside services in long loops (Shopify fulfilment, PDF reading, WA campaigns).
 const LONG_ROUTES: &[&str] = &[
-    "/api/tokopedia-reviews/pull",
-    "/api/tokopedia-reviews/ingest",
-    "/api/tokopedia-reviews/products/discover",
     "/api/receipt-sales/fulfill",
     "/api/receipt-sales/extract",
     "/api/receipt-sales/match",
-    "/api/eligible-customers/bulk",
     "/api/wa-blast/campaigns",
 ];
 
@@ -705,9 +701,9 @@ mod tests {
 
     #[test]
     fn long_routes_match_exactly_or_below() {
-        assert!(super::is_long_route("/api/tokopedia-reviews/pull"));
+        assert!(super::is_long_route("/api/receipt-sales/fulfill"));
         assert!(super::is_long_route("/api/wa-blast/campaigns/abc/send"));
-        assert!(!super::is_long_route("/api/tokopedia-reviews/pullx"));
+        assert!(!super::is_long_route("/api/receipt-sales/fulfillx"));
         assert!(!super::is_long_route("/api/leave"));
     }
 }
