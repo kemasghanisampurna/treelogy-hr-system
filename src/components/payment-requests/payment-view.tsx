@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, Layers, Pencil, Plane, Plus, ReceiptText, RefreshCw, Search, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Layers, List, Pencil, Plane, Plus, ReceiptText, RefreshCw, Search, Table2, Zap } from "lucide-react";
 import type { PaymentFlow, PaymentRequest } from "@/lib/types";
 import type { FlowFilter } from "@/lib/payment-xlsx";
 import type { Locale } from "@/lib/i18n";
@@ -20,6 +20,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { PaymentDetail } from "./payment-detail";
 import { PaymentExport } from "./payment-export";
+import { PaymentGrid } from "./payment-grid";
 import { PaymentForm } from "./payment-form";
 import { FlowChooser } from "./flow-chooser";
 import { RejectDialog } from "@/components/ui/reject-dialog";
@@ -67,7 +68,7 @@ const STR: Record<Locale, Record<string, any>> = {
     connection: "Koneksi bermasalah. Coba lagi.",
     count: "pengajuan",
     detailTitle: "Detail Pengajuan",
-    export: "Ekspor", exportTitle: "Ekspor ke Excel",
+    excelView: "Excel view", listView: "Tampilan daftar", exportTitle: "Ekspor ke Excel",
   },
   en: {
     searchPh: "Search description, vendor, name…",
@@ -106,11 +107,12 @@ const STR: Record<Locale, Record<string, any>> = {
     connection: "Connection problem. Try again.",
     count: "requests",
     detailTitle: "Request Detail",
-    export: "Export", exportTitle: "Export to Excel",
+    excelView: "Excel view", listView: "List view", exportTitle: "Export to Excel",
   },
 };
 
 const MAX_STAGGER = 8;
+const VIEW_KEY = "payment-view-mode";
 const COLS =
   "grid-cols-[minmax(0,1fr)_auto] " +
   "xl:grid-cols-[minmax(0,1fr)_minmax(0,140px)_minmax(0,150px)_minmax(0,140px)_16px]";
@@ -151,6 +153,23 @@ export function PaymentView({
   const [flowFilter, setFlowFilter] = useState<FlowFilter>("all");
   const [open, setOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  /** Daftar biasa atau Excel view; diingat per browser, dibaca setelah hidrasi. */
+  const [view, setView] = useState<"list" | "excel">("list");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === "excel") setView("excel");
+    } catch {
+      /* localStorage tidak tersedia */
+    }
+  }, []);
+  function switchView(next: "list" | "excel") {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* localStorage tidak tersedia */
+    }
+  }
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [retryingAll, setRetryingAll] = useState(false);
@@ -346,13 +365,16 @@ export function PaymentView({
               ))}
             </Select>
           )}
+          {/* Excel view: daftar yang sama sebagai spreadsheet untuk ditata. Unduh
+              .xlsx pindah ke dalamnya, jadi tidak ada fitur yang hilang. */}
           <Button
-            variant="outline"
-            onClick={() => setExportOpen(true)}
+            variant={view === "excel" ? "secondary" : "outline"}
+            onClick={() => switchView(view === "excel" ? "list" : "excel")}
             className="shrink-0"
             disabled={list.length === 0}
           >
-            <Download className="h-4 w-4" /> {t.export}
+            {view === "excel" ? <List className="h-4 w-4" aria-hidden /> : <Table2 className="h-4 w-4" aria-hidden />}
+            {view === "excel" ? t.listView : t.excelView}
           </Button>
           <Button onClick={() => setOpen(true)} className="shrink-0" disabled={!employeeId}>
             <Plus className="h-4 w-4" /> {t.submit}
@@ -445,7 +467,17 @@ export function PaymentView({
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {filtered.length > 0 && view === "excel" ? (
+        <PaymentGrid
+          rows={filtered}
+          fileLinks={fileLinks}
+          canManage={canManage}
+          busyId={busyId}
+          onOpen={setSelectedId}
+          onRetry={retry}
+          onDownload={() => setExportOpen(true)}
+        />
+      ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-line bg-cream/40 px-5 py-12 text-center">
           <ReceiptText className="mx-auto h-8 w-8 text-faint" />
           <p className="mt-2 text-sm text-faint">{list.length === 0 ? t.empty : t.emptyFiltered}</p>
@@ -471,9 +503,18 @@ export function PaymentView({
             {filtered.map((r, i) => (
               // Tombol revisi jadi SAUDARA baris (tombol di dalam tombol tidak sah).
               <div key={r.id} className="flex items-center">
-              <button
-                type="button"
+              {/* Baris bisa ditekan, tapi bukan <button>: di dalamnya ada tombol
+                  kirim ulang, dan tombol di dalam tombol tidak sah (React gagal
+                  hidrasi). Enter/Spasi tetap membuka detail. */}
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => setSelectedId(r.id)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                  e.preventDefault();
+                  setSelectedId(r.id);
+                }}
                 style={{ ["--i" as string]: Math.min(i, MAX_STAGGER) }}
                 className={cn(
                   "stagger-item grid min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-cream/60 focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-forest-400",
@@ -531,7 +572,7 @@ export function PaymentView({
                   )}
                 </span>
                 <ChevronRight className="hidden h-4 w-4 shrink-0 text-faint xl:block" />
-              </button>
+              </div>
               {canRevise(r) && (
                 <button
                   type="button"
