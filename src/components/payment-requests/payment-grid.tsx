@@ -120,10 +120,6 @@ const COLS: Col[] = [
     value: (r) => (r.vendorName ?? "").toLowerCase(), text: (r) => r.vendorName ?? "" },
   { key: "amount", label: { id: "Nominal", en: "Amount" }, width: 136, align: "right",
     value: (r) => r.totalAmount, text: (r) => String(r.totalAmount) },
-  // Seperti "Finance Remarks" di sheet lama: lunas + lewat apa.
-  { key: "pay", label: { id: "Pembayaran", en: "Payment" }, width: 190,
-    value: (r) => (r.paidAt ? `2 ${(r.paidNote ?? "").toLowerCase()}` : payable(r) ? "1" : "0"),
-    text: (r, c) => (payable(r) ? payText(r, c.locale) : "") },
   { key: "requester", label: { id: "Pengaju", en: "Requester" }, width: 170,
     value: (r) => r.requesterName.toLowerCase(), text: (r) => r.requesterName },
   { key: "dept", label: { id: "Departemen", en: "Department" }, width: 130,
@@ -136,6 +132,10 @@ const COLS: Col[] = [
     value: (r, c) => FLOW_LABEL[c.locale][r.flow], text: (r, c) => FLOW_LABEL[c.locale][r.flow] },
   { key: "approval", label: { id: "Status persetujuan", en: "Approval status" }, width: 160,
     value: (r, c) => approvalText(r, c), text: (r, c) => approvalText(r, c) },
+  // Seperti "Finance Remarks" di sheet lama: lunas + lewat apa.
+  { key: "pay", label: { id: "Pembayaran", en: "Payment" }, width: 190,
+    value: (r) => (r.paidAt ? `2 ${(r.paidNote ?? "").toLowerCase()}` : payable(r) ? "1" : "0"),
+    text: (r, c) => (payable(r) ? payText(r, c.locale) : "") },
   { key: "due", label: { id: "Jatuh tempo", en: "Due date" }, width: 112,
     value: (r) => r.dueDate ?? "", text: (r) => dmy(r.dueDate) },
   { key: "files", label: { id: "Lampiran faktur", en: "Invoice files" }, width: 130,
