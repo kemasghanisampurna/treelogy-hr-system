@@ -28,7 +28,9 @@ export default async function PayslipPage({
   const user = await getSessionUser();
   const locale = await getLocale();
   const t = STR[locale];
-  const isOps = can(user, "payroll.process") || can(user, "employees.manage");
+  // Sama dengan halaman Payroll: hak "kelola karyawan" (employees.manage) tidak
+  // ikut membuka gaji orang lain — itu hak payroll.process / payroll.salary.
+  const isOps = can(user, "payroll.process") || can(user, "payroll.salary");
   // Karyawan biasa hanya boleh membuka slip miliknya sendiri.
   if (!isOps && user?.employeeId !== employeeId) notFound();
 
