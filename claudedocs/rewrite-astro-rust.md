@@ -31,6 +31,7 @@ browser ──► nginx (TLS) ──► /api/*  ──► Rust API (Axum, 127.0.
 | Deploy VPS (systemd, nginx, TLS, `deploy/deploy.sh`) | ✅ |
 | Dashboard | ⏳ placeholder |
 | Pengajuan Pembayaran (daftar, Excel view, ekspor xlsx, form + unggah lampiran, revisi, persetujuan dinas 2 tahap, tandai lunas + via) | ✅ 14 Des 2026, perlu uji login |
+| Absensi (clock-in/out + selfie + geofence + antrean offline, di luar area & hari libur → approval HR, edit massal, pengaturan, ekspor xlsx) + **A1** alasan telat + **A3** riwayat koreksi | ✅ 14 Des 2026, perlu uji login |
 | Proxy berkas privat `/api/files/{bucket}` (unggah ≤25 MB & buka via signed URL, token pengguna, tanpa service key) | ✅ bucket `payment-files` |
 
 ## Urutan port modul (usulan)
@@ -53,6 +54,14 @@ Catatan Pengajuan Pembayaran:
 - Belum: web push (menunggu modul notifikasi). Tautan lampiran di ekspor Excel butuh login
   (di Vercel memakai tautan HMAC tanpa login).
 - nginx: blok `location /api/files/` dengan `client_max_body_size 26m` sudah dipasang manual di server.
+
+Catatan Absensi:
+- Rute Rust `backend/src/attendance.rs` menjawab di alamat Next (`/api/attendance/clock|approvals|bulk|
+  settings|export|photo`) dengan body & status yang sama; logika di `hris.attendance_*` /
+  `hris.clock_approval_decide` (migrasi 0095, 0096). Komponen disalin apa adanya; `useRouter` diganti
+  shim `web/src/lib/router.tsx` (refresh = muat ulang `attendance.page`). `ClockSync` ada di layout.
+- CSRF kini juga menerima `Sec-Fetch-Site: same-origin` (fetch bawaan komponen tanpa header khusus).
+- A3: trigger `attendance_audit` mencatat setiap UPDATE/DELETE, **juga dari app Vercel**.
 
 ## Checklist cutover (setelah semua modul selesai)
 

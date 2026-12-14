@@ -57,6 +57,12 @@ export function AttendanceBadge({ status }: { status: AttendanceStatus }) {
   return <Badge tone={tone} dot>{label[locale]}</Badge>;
 }
 
+/** A3: the record was corrected after it was first written; the original is kept. */
+export function CorrectedBadge() {
+  const locale = useLocale();
+  return <Badge tone="neutral">{locale === "en" ? "Corrected" : "Dikoreksi"}</Badge>;
+}
+
 const requestTone: Record<RequestStatus, { tone: Tone; label: Record<Locale, string> }> = {
   pending: { tone: "gold", label: { id: "Menunggu", en: "Pending" } },
   approved: { tone: "matcha", label: { id: "Disetujui", en: "Approved" } },

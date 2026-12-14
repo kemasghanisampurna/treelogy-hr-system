@@ -51,6 +51,8 @@ sandi), job lintas pengguna, push ke orang lain.
   privat `hris` yang memeriksa `has_perm()/is_hr()` sendiri (pola `hris.notify`). Service key hanya
   untuk Auth Admin API dan job, disimpan di `/etc/treelogy-hris/api.env` (0600, user `thris`),
   tidak pernah dipakai untuk permintaan biasa.
+- ✅ **Diputuskan 14 Des 2026 (pengguna): boleh, hanya untuk Auth Admin & job.** Belum dipasang;
+  dipasang di fase 4 saat dibutuhkan.
 
 **D2. Job terjadwal.** Dijalankan di Rust (`tokio` interval + `pg_try_advisory_lock` agar satu kali
 jalan), di belakang `JOBS_ENABLED`. **Tetap mati sampai cutover**: kalau Vercel dan VPS sama-sama
@@ -67,6 +69,7 @@ app Next harus ikut diterapkan di `web/` (contoh: kolom Pembayaran). `main` di-m
 **D5. A1/A3 menunggu jawaban HR.** Fondasi yang aman dibangun duluan (lihat fase 2); aturan bisnis
 yang bergantung jawaban HR (siapa boleh koreksi, apakah alasan telat wajib, batas menit) dibuat
 sebagai pengaturan, bukan kode keras.
+- ✅ **Diputuskan 14 Des 2026 (pengguna): bangun fondasi sekarang.** Selesai di fase 2 (migrasi 0095/0096).
 
 ---
 
@@ -86,31 +89,40 @@ Pola per modul (wajib untuk setiap fase 2–7):
 8. `deploy/deploy.sh`, commit ke `rewrite/astro-rust`, perbarui tabel status.
 
 ### Fase 1 — Pengerasan kerangka (sekarang)
-- [ ] 1.1 Daftar `PORTED` di `nav-items.ts`: sidebar, bottom nav, dan redirect hanya untuk modul yang
+- [x] 1.1 Daftar `PORTED` di `nav-items.ts`: sidebar, bottom nav, dan redirect hanya untuk modul yang
       sudah ada. Halaman yang belum ada → halaman 404 berbahasa Indonesia dengan tautan ke versi lama.
-- [ ] 1.2 `web/src/pages/404.astro`.
-- [ ] 1.3 Sinkron kit UI: salin sisa `components/ui/*` (card, stat-card, progress, scope-tabs,
+- [x] 1.2 `web/src/pages/404.astro`.
+- [ ] 1.3 Sinkron kit UI (card & scope-tabs ✅ bersama absensi): salin sisa `components/ui/*` (stat-card, progress,
       approval-status, change-decision, otp-input, language-toggle).
 - [ ] 1.4 Lonceng notifikasi + halaman notifikasi (tabel `notifications`, RLS milik sendiri) —
       dipakai semua modul.
 - Checkpoint: pengguna VPS tidak pernah melihat tautan rusak.
 
 ### Fase 2 — Absensi + A1 + A3 (prioritas HR)
-- [ ] 2.1 Ops baca: rekap hari ini, riwayat, kalender tim, pengaturan, geofence, permintaan approval.
-- [ ] 2.2 `hris.attendance_clock(p)`: port 1:1 `api/attendance/clock` (hari libur, geofence per tim,
-      selfie → bucket `attendance-selfies` via `/api/files`, di luar area → `clock_approval_requests`).
-- [ ] 2.3 Approval clock (`approvals`), pengaturan (`settings`), ekspor (`export`).
-- [ ] 2.4 `hris.attendance_bulk` SECURITY DEFINER + cek `is_hr()` (menggantikan admin client).
-- [ ] 2.5 **A3 fondasi — riwayat koreksi tanpa menimpa data asli**: tabel `attendance_revisions`
-      (append-only) diisi **trigger** `BEFORE UPDATE OR DELETE` di `attendance`: menyimpan baris lama,
+- [x] 2.1 Ops baca: rekap hari ini, riwayat, kalender tim, pengaturan, geofence, permintaan approval.
+- [x] 2.2 `hris.attendance_clock(p)`: port 1:1 `api/attendance/clock` (hari libur, geofence per tim,
+      selfie → bucket `attendance-selfies` (diunggah Rust ke path pilihan DB, upsert, token pengguna),
+      di luar area → `clock_approval_requests`). Rute Rust memakai **alamat & jawaban yang sama** dengan
+      Next (`/api/attendance/*`, `_status` → HTTP status), jadi komponen & antrean offline tak diubah.
+- [x] 2.3 Approval clock (`approvals`), pengaturan (`settings`), ekspor (`export`).
+- [x] 2.4 `hris.attendance_bulk` SECURITY DEFINER + cek `has_perm('attendance.manage')` (menggantikan admin client).
+- [x] 2.5 **A3 fondasi — riwayat koreksi tanpa menimpa data asli**: tabel `attendance_revisions`
+      (append-only) diisi **trigger** `AFTER UPDATE OR DELETE` di `attendance`: menyimpan baris lama,
       pelaku (`auth.uid()`), waktu, alasan (`hris.reason` dari `set_config`). Karena trigger, perubahan
       dari app Vercel **juga** tercatat. UI: lencana "dikoreksi" + panel riwayat di detail absensi.
-- [ ] 2.6 **A1 — alasan telat**: kolom `attendance.late_reason`; diisi dari catatan approval saat
+- [x] 2.6 **A1 — alasan telat**: kolom `attendance.late_reason`; diisi dari catatan approval saat
       disetujui (sekarang hilang setelah pending) dan dari input opsional saat clock-in telat.
       Ditampilkan di detail, riwayat, dan ekspor. Wajib/tidaknya = pengaturan (`attendance_settings`).
-- [ ] 2.7 Kamera, peta geofence, jam sinkron: komponen klien disalin apa adanya.
+      Clock-in tidak pernah ditolak karena alasan kosong (antrean offline membuang balasan 4xx);
+      kartu "Alasan telat" muncul setelahnya (`hris.attendance_set_late_reason`, ≤7 hari).
+- [x] 2.7 Kamera, peta geofence, jam sinkron: komponen klien disalin apa adanya.
 - Checkpoint: clock-in dari HP di VPS tercatat sama persis seperti di Vercel; koreksi HR muncul di riwayat.
-- Menunggu HR: alur pengajuan koreksi oleh karyawan (A3 tahap 2), wajib alasan telat (A1).
+- Menunggu HR: alur pengajuan koreksi oleh karyawan (A3 tahap 2), aturan batas menit.
+- Status 14 Des 2026: dideploy; semua fungsi diuji di DB sebagai karyawan & HR (transaksi di-rollback);
+  **uji login di browser belum** (butuh pengguna masuk). `GOOGLE_MAP_API_KEY` untuk peta geofence HR
+  belum diisi di `/etc/treelogy-hris/web.env`.
+- Perbaikan ikut: clock-out hari libur saat pengajuan masih menunggu HR kini menyimpan `clock_out_at`
+  (di Next update itu ditolak RLS diam-diam).
 
 ### Fase 3 — Cuti, lembur, shift, hari libur, tabungan libur (+ B2)
 - [ ] leave (bukti → bucket), overtime (bukti), shifts & jadwal/template, holidays, tabungan.

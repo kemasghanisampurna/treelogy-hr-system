@@ -99,6 +99,44 @@ impl Bucket {
     }
 }
 
+/// Bucket of the clock-in and clock-out selfies. Not served by `/api/files`: the
+/// attendance routes write and open it, at paths the database chooses.
+pub const SELFIES: &str = "attendance-selfies";
+
+/// Largest selfie accepted, in bytes (the camera sends a 0.7-quality JPEG of a few dozen KB).
+pub const MAX_SELFIE_BYTES: usize = 1024 * 1024;
+
+/// Whether `path` is a selfie path the attendance module writes.
+///
+/// `<user uuid>/<YYYY-MM-DD>-<in|out>[-oor].jpg`, or the first version's
+/// `<user uuid>/<epoch milliseconds>-<in|out>[-oor].jpg`.
+///
+/// # Arguments
+///
+/// * `path` - Object path from the request.
+///
+/// # Returns
+///
+/// `true` when the path is well-formed.
+pub fn valid_selfie_path(path: &str) -> bool {
+    let Some((folder, file)) = path.split_once('/') else {
+        return false;
+    };
+    let Some(stem) = file.strip_suffix(".jpg") else {
+        return false;
+    };
+    let stem = stem.strip_suffix("-oor").unwrap_or(stem);
+    let Some((when, direction)) = stem.rsplit_once('-') else {
+        return false;
+    };
+    let date = when.len() == 10
+        && when
+            .char_indices()
+            .all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
+    let epoch = (10..=16).contains(&when.len()) && when.bytes().all(|b| b.is_ascii_digit());
+    is_uuid(folder) && (direction == "in" || direction == "out") && (date || epoch)
+}
+
 /// Whether `s` is a UUID in its usual hyphenated, lowercase-or-uppercase hex form.
 ///
 /// # Arguments
@@ -164,7 +202,7 @@ impl Storage {
         })
     }
 
-    /// Stores a new object as the signed-in user (never overwrites).
+    /// Stores an object as the signed-in user.
     ///
     /// # Arguments
     ///
@@ -173,6 +211,7 @@ impl Storage {
     /// * `path` - Object path inside the bucket.
     /// * `content_type` - The file's content type.
     /// * `body` - File content.
+    /// * `upsert` - Replace an object already at `path` (the bucket's policies must allow it).
     ///
     /// # Errors
     ///
@@ -185,6 +224,7 @@ impl Storage {
         path: &str,
         content_type: &str,
         body: Bytes,
+        upsert: bool,
     ) -> Result<(), AppError> {
         let response = self
             .http
@@ -192,7 +232,7 @@ impl Storage {
             .header("apikey", &self.api_key)
             .bearer_auth(token)
             .header("content-type", content_type)
-            .header("x-upsert", "false")
+            .header("x-upsert", if upsert { "true" } else { "false" })
             .header("cache-control", "max-age=3600")
             .body(body)
             .send()
@@ -274,6 +314,20 @@ mod tests {
         assert!(!b.valid_path("5d1e9f5d-d7b9-4249-8fc6-c94065956176/../x.pdf"));
         assert!(!b.valid_path(&format!("{ok}/more.pdf")));
         assert!(bucket("ktp-photos").is_none());
+    }
+
+    /// Selfie paths: the current and the first naming, nothing else.
+    #[test]
+    fn selfie_paths_are_checked() {
+        let user = "24220947-6b5b-49bb-ba13-bf07f9ce17d5";
+        assert!(valid_selfie_path(&format!("{user}/2026-12-14-in.jpg")));
+        assert!(valid_selfie_path(&format!("{user}/2026-12-14-out-oor.jpg")));
+        assert!(valid_selfie_path(&format!("{user}/1781056654192-in.jpg")));
+        assert!(!valid_selfie_path(&format!("{user}/2026-12-14-up.jpg")));
+        assert!(!valid_selfie_path(&format!("{user}/../2026-12-14-in.jpg")));
+        assert!(!valid_selfie_path(&format!("{user}/2026-12-14-in.png")));
+        assert!(!valid_selfie_path("2026-12-14-in.jpg"));
+        assert!(!valid_selfie_path(&format!("{user}/x/2026-12-14-in.jpg")));
     }
 
     /// The content type picks the extension; parameters and case do not matter.

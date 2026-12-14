@@ -16,6 +16,7 @@
 // Every item is documented, private ones included: this is the reference for whoever maintains it next.
 #![cfg_attr(all(not(debug_assertions), not(test)), deny(clippy::missing_docs_in_private_items))]
 
+mod attendance;
 mod auth;
 mod config;
 mod db;

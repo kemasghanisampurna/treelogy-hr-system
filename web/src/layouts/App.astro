@@ -12,6 +12,7 @@ import { isPorted, navLabel, visibleNav, bottomNav } from "@/components/layout/n
 import { Sidebar, isActive } from "@/components/layout/Sidebar";
 import { Avatar } from "@/components/ui/avatar";
 import ShellControls from "@/islands/ShellControls";
+import ClockSyncIsland from "@/islands/ClockSync";
 import { shellDict, type Locale } from "@/lib/i18n";
 import Base from "./Base.astro";
 
@@ -130,4 +131,5 @@ const user = { name: me.name, roleName: me.roleName };
     <BottomNav items={bottomItems} locale={locale} pathname={pathname} />
   </div>
   <ShellControls client:load locale={locale} />
+  {me.employeeId && <ClockSyncIsland client:idle />}
 </Base>

@@ -90,7 +90,7 @@ cross join lateral (
 
 /// All operations.
 ///
-/// Payment requests (migration 0094): the functions in the private `hris` schema
+/// Payment requests (migration 0094) and attendance (0095): the functions in the private `hris` schema
 /// carry the validation, four-eyes approval and notifications; RLS decides
 /// which rows each caller sees and may change.
 pub static OPS: &[Op] = &[
@@ -100,6 +100,20 @@ pub static OPS: &[Op] = &[
     write("payment.revise", "select hris.payment_revise($1)"),
     write("payment.decide", "select hris.payment_decide($1)"),
     write("payment.set_paid", "select hris.payment_set_paid($1)"),
+    // Attendance (migration 0095). Called by the routes in `attendance.rs`, which
+    // answer at the Next.js addresses; a reply's `_status` becomes the HTTP status.
+    read("attendance.page", "select hris.attendance_page()"),
+    write("attendance.clock", "select hris.attendance_clock($1)"),
+    write("attendance.decide", "select hris.clock_approval_decide($1)"),
+    read("attendance.bulk_read", "select hris.attendance_bulk_read($1)"),
+    write("attendance.bulk", "select hris.attendance_bulk($1)"),
+    write("attendance.settings_save", "select hris.attendance_settings_save($1)"),
+    read("attendance.export", "select hris.attendance_export($1)"),
+    write(
+        "attendance.set_late_reason",
+        "select hris.attendance_set_late_reason($1)",
+    ),
+    read("attendance.history", "select hris.attendance_history($1)"),
 ];
 
 /// Looks an operation up by name.

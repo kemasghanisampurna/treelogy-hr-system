@@ -5,6 +5,7 @@
 //! POST     /api/x/{op}      write operation
 //! POST     /api/batch       several reads in one request, run concurrently
 //! POST     /api/files/{bucket}          upload a file      GET /api/files/{bucket}/{*path}  open one
+//! *        /api/attendance/*        attendance, at the Next.js addresses (see `attendance.rs`)
 //! POST     /api/auth/login | logout                              GET /api/auth/session
 //! GET      /healthz | /readyz
 //! ```
@@ -26,6 +27,7 @@ use serde_json::{Map, Value};
 use tower_http::{compression::CompressionLayer, timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::{
+    attendance,
     auth::{ACCESS_COOKIE, REFRESH_COOKIE, Session, Tokens, read_cookie},
     error::AppError,
     ops,
@@ -50,7 +52,7 @@ const CSRF_VALUE: &str = "hris";
 
 /// The session a request arrived with, if any. Set by [`session_layer`].
 #[derive(Clone)]
-struct Caller(Option<Session>);
+pub(crate) struct Caller(pub(crate) Option<Session>);
 
 impl Caller {
     /// The signed-in caller.
@@ -62,7 +64,7 @@ impl Caller {
     /// # Errors
     ///
     /// Returns [`AppError::Unauthorized`] when the request carried no valid session.
-    fn require(&self) -> Result<&Session, AppError> {
+    pub(crate) fn require(&self) -> Result<&Session, AppError> {
         self.0.as_ref().ok_or(AppError::Unauthorized)
     }
 }
@@ -89,6 +91,7 @@ pub fn router(state: AppState) -> Router {
             post(upload_file).layer(DefaultBodyLimit::max(MAX_FILE_BYTES)),
         )
         .route("/api/files/{bucket}/{*path}", get(open_file))
+        .merge(attendance::routes())
         .layer(middleware::from_fn_with_state(state.clone(), session_layer))
         .layer(middleware::from_fn(csrf_layer));
 
@@ -110,7 +113,8 @@ pub fn router(state: AppState) -> Router {
 
 /// Rejects state-changing requests that could have come from another site.
 ///
-/// Such requests must carry a header a cross-site form cannot set. Together
+/// Such requests must carry a header a cross-site form cannot set, or come
+/// from a browser that marks them `Sec-Fetch-Site: same-origin`. Together
 /// with `SameSite=Lax` cookies this closes CSRF without any server-side state.
 ///
 /// # Arguments
@@ -124,7 +128,14 @@ pub fn router(state: AppState) -> Router {
 async fn csrf_layer(request: Request, next: Next) -> Response {
     let safe = request.method() == Method::GET || request.method() == Method::HEAD;
     let marked = request.headers().get(CSRF_HEADER).is_some_and(|v| v == CSRF_VALUE);
-    if !safe && !marked {
+    // The browser sets Sec-Fetch-Site itself and a page cannot change it, so this
+    // also clears the components copied from the Next.js app, whose plain fetch()
+    // calls carry no custom header.
+    let same_origin = request
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|v| v == "same-origin");
+    if !safe && !marked && !same_origin {
         return AppError::Forbidden("Permintaan ditolak (pemeriksaan asal permintaan).".to_owned()).into_response();
     }
     next.run(request).await
@@ -428,7 +439,7 @@ async fn upload_file(
     let essence = content_type.split(';').next().unwrap_or(content_type).trim();
     state
         .storage
-        .upload(&session.access_token, bucket.id, &path, essence, body)
+        .upload(&session.access_token, bucket.id, &path, essence, body, false)
         .await?;
     Ok(json_response(Bytes::from(
         serde_json::json!({ "path": path }).to_string(),

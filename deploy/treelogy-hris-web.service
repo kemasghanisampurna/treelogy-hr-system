@@ -12,6 +12,8 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=3460
 Environment=BACKEND_URL=http://127.0.0.1:3450
+# Optional settings that differ per server, e.g. GOOGLE_MAP_API_KEY (geofence map for HR).
+EnvironmentFile=-/etc/treelogy-hris/web.env
 ExecStart=/usr/bin/node dist/server/entry.mjs
 Restart=always
 RestartSec=2

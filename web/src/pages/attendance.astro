@@ -1,0 +1,30 @@
+---
+/**
+ * Absensi. One API call: the current month (RLS limits an employee to their
+ * own days), the employees, settings, pending clock requests, holidays and
+ * today's clock state. Then the module island.
+ */
+import App from "@/layouts/App.astro";
+import Attendance, { type AttendancePageData } from "@/islands/Attendance";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<AttendancePageData>(Astro.locals, "attendance.page");
+// Browser key for the geofence map picker (HR only), as in the Next.js app.
+const googleMapsApiKey = process.env.GOOGLE_MAP_API_KEY ?? "";
+---
+
+<App>
+  <Attendance
+    client:load
+    locale={locale}
+    initial={initial}
+    employeeId={me.employeeId}
+    userName={me.name}
+    canManage={can(me, "attendance.manage")}
+    googleMapsApiKey={can(me, "attendance.manage") ? googleMapsApiKey : ""}
+  />
+</App>

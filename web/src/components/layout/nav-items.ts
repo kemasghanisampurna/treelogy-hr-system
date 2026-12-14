@@ -70,7 +70,7 @@ const ITEMS: Record<string, NavItem> = {
  * else is still on the Next.js app (see `LEGACY_ORIGIN`). Add a path here in
  * the same commit that adds its page.
  */
-export const PORTED = new Set<string>(["/dashboard", "/payment-requests"]);
+export const PORTED = new Set<string>(["/dashboard", "/attendance", "/payment-requests"]);
 
 /** Whether a page exists in this app. */
 export function isPorted(href: string): boolean {
