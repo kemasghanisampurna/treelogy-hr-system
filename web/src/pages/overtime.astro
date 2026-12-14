@@ -1,0 +1,32 @@
+---
+/**
+ * Lembur. One API call: the requests (RLS: HR everyone, an atasan their team,
+ * others themselves), every employee, and the caller's own rate and atasan
+ * rule. Then the module island. Like the Next.js page, no extra access check.
+ */
+import App from "@/layouts/App.astro";
+import Overtime, { type OvertimePageData } from "@/islands/Overtime";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can, type Team } from "@/lib/types";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<OvertimePageData>(Astro.locals, "overtime.page");
+// Same approval scope as leave: HR/admin org-wide; an atasan (leave.approve) their division.
+const canApproveAll = can(me, "employees.manage");
+const approverTeam = !canApproveAll && can(me, "leave.approve") ? ((me.team as Team | null) ?? null) : null;
+---
+
+<App>
+  <Overtime
+    client:load
+    locale={locale}
+    initial={initial}
+    employeeId={me.employeeId}
+    userName={me.name}
+    canApproveAll={canApproveAll}
+    canRequestForOthers={can(me, "leave.approve")}
+    approverTeam={approverTeam}
+  />
+</App>

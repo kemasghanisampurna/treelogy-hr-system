@@ -1,0 +1,41 @@
+---
+/**
+ * Pelanggan Eligible. Same access rule as the Next.js page (`customers.view`).
+ * One API call: `GET /api/eligible-customers`, the same route the screen uses,
+ * which answers the ledger plus the readiness of the three credentials (those
+ * live in the API's environment, so the page cannot know them itself).
+ */
+import App from "@/layouts/App.astro";
+import EligibleCustomers from "@/islands/EligibleCustomers";
+import { backend } from "@/lib/api";
+import type { EligibleState } from "@/lib/eligible-customers/types";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "customers.view")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+
+// Empty base, as readState() of the Next.js app when the database is unavailable.
+let initialState: EligibleState = {
+  customers: [],
+  shopifyReady: false,
+  seedReady: false,
+  verifyReady: false,
+  storeHandle: null,
+};
+try {
+  const res = await backend(Astro.locals.cookie, "/api/eligible-customers");
+  if (res.ok) {
+    const body = (await res.json()) as { state?: EligibleState };
+    if (body.state) initialState = body.state;
+  }
+} catch {
+  // Keep the empty base: the screen still opens and can be retried.
+}
+---
+
+<App>
+  <EligibleCustomers client:load locale={locale} initialState={initialState} canGrant={can(me, "customers.grant")} />
+</App>

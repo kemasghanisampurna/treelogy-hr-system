@@ -13,6 +13,7 @@ import { Sidebar, isActive } from "@/components/layout/Sidebar";
 import { Avatar } from "@/components/ui/avatar";
 import ShellControls from "@/islands/ShellControls";
 import ClockSyncIsland from "@/islands/ClockSync";
+import PlatformShell from "@/islands/PlatformShell";
 import { shellDict, type Locale } from "@/lib/i18n";
 import Base from "./Base.astro";
 
@@ -31,10 +32,12 @@ const current = items.find((item) => isActive(pathname, item.href));
 const extraTitles: Record<string, string> = { "/notifications": dict.notifications, "/profile": dict.profile };
 const title = Astro.props.title ?? (current ? navLabel(current, locale) : undefined) ?? extraTitles[pathname] ?? "Treelogy Workspace";
 const user = { name: me.name, roleName: me.roleName };
+// Same variable as the Next.js app; the push components read it from the DOM (see lib/push-key.ts).
+const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 ---
 
 <Base title={title}>
-  <div class="min-h-screen lg:grid lg:grid-cols-[16rem_1fr]">
+  <div class="min-h-screen lg:grid lg:grid-cols-[16rem_1fr]" data-vapid-public-key={vapidPublicKey}>
     <aside class="sticky top-0 hidden h-screen lg:block">
       <Sidebar items={items} user={user} locale={locale} pathname={pathname} />
     </aside>
@@ -76,6 +79,7 @@ const user = { name: me.name, roleName: me.roleName };
           aria-label={dict.notifications}
         >
           <Bell className="h-5 w-5" />
+          <span data-unread-dot hidden class="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-clay ring-2 ring-cream"></span>
         </a>
         )}
         <div class="relative">
@@ -132,4 +136,5 @@ const user = { name: me.name, roleName: me.roleName };
   </div>
   <ShellControls client:load locale={locale} />
   {me.employeeId && <ClockSyncIsland client:idle />}
+  <PlatformShell client:idle locale={locale} vapidPublicKey={vapidPublicKey} />
 </Base>

@@ -1,0 +1,26 @@
+---
+/**
+ * Profil. One API call (`profile.page`: the caller's employee record, manager,
+ * contracts and contract status), then the island. Open to every signed-in
+ * user, as in the Next.js app.
+ */
+import App from "@/layouts/App.astro";
+import Profile, { type ProfilePageData } from "@/islands/Profile";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<ProfilePageData>(Astro.locals, "profile.page");
+---
+
+<App>
+  <Profile
+    client:load
+    locale={locale}
+    initial={initial}
+    roleName={me.roleName ?? "Karyawan"}
+    fallbackName={me.name ?? "Pengguna"}
+    fallbackEmail={me.email ?? ""}
+  />
+</App>

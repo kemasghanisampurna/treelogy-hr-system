@@ -1,0 +1,27 @@
+---
+/**
+ * Surat keluar. One API call (the register, newest first), then the module
+ * island. Same access rule as the Next.js page (field teams carry letters.view).
+ */
+import App from "@/layouts/App.astro";
+import Letters, { type LettersPageData } from "@/islands/Letters";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+// The menu is gated by the same permissions; this closes direct URL access.
+if (!can(me, "letters.view") && !can(me, "letters.manage")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<LettersPageData>(Astro.locals, "letters.page");
+---
+
+<App>
+  <Letters
+    client:load
+    locale={locale}
+    initial={initial}
+    canManage={can(me, "letters.manage") || can(me, "employees.manage")}
+  />
+</App>

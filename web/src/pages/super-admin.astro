@@ -1,0 +1,23 @@
+---
+/**
+ * Super Admin. Super admins only (root e-mail or flagged profile), as in the
+ * Next.js app, where others got a 404. One API call (`super_admin.page`: every
+ * login account with its flag), then the island.
+ */
+import App from "@/layouts/App.astro";
+import SuperAdmin, { type SuperAdminPageData } from "@/islands/SuperAdmin";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const me = Astro.locals.me;
+if (!me.isSuperAdmin) {
+  return Astro.redirect("/dashboard");
+}
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<SuperAdminPageData>(Astro.locals, "super_admin.page");
+---
+
+<App>
+  <SuperAdmin client:load locale={locale} initial={initial} currentUserId={me.id} />
+</App>

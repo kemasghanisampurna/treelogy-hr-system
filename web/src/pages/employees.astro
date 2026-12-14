@@ -1,0 +1,31 @@
+---
+/**
+ * Karyawan. HR/admin only (employees.manage), as the Next.js page: the route
+ * is guarded, not just the menu. One API call (employees, contracts, roles and
+ * each employee's role), then the module island.
+ */
+import App from "@/layouts/App.astro";
+import Employees, { type EmployeesPageData } from "@/islands/Employees";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "employees.manage")) {
+  return Astro.redirect("/dashboard");
+}
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<EmployeesPageData>(Astro.locals, "employees.page");
+---
+
+<App>
+  <Employees
+    client:load
+    locale={locale}
+    initial={initial}
+    canManage={can(me, "employees.manage")}
+    canSeeSalary={can(me, "payroll.salary")}
+    canAssignRoles={can(me, "access.users")}
+  />
+</App>

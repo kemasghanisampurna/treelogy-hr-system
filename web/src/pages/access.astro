@@ -1,0 +1,24 @@
+---
+/**
+ * Peran & Akses. Admin only (`access.roles`), as in the Next.js app, where other
+ * roles got a 404. One API call (`access.page`: accounts and employees), then
+ * the island; roles are the static catalog of `@/lib/rbac`.
+ */
+import App from "@/layouts/App.astro";
+import Access, { type AccessPageData } from "@/islands/Access";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "access.roles")) {
+  return Astro.redirect("/dashboard");
+}
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<AccessPageData>(Astro.locals, "access.page");
+---
+
+<App>
+  <Access client:load locale={locale} initial={initial} />
+</App>

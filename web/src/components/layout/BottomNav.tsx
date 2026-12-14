@@ -41,11 +41,15 @@ export function BottomNav({
                   active && "bg-forest-100",
                 )}
               >
-                {count > 0 && (
-                  <span className="absolute right-1.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-gold px-1 text-[9px] font-bold text-bark ring-2 ring-cream">
-                    {count > 9 ? "9+" : count}
-                  </span>
-                )}
+                {/* Always rendered: the NavCounts island fills it in after first paint. */}
+                <span
+                  data-nav-count={item.href}
+                  data-nav-max="9"
+                  hidden={count <= 0}
+                  className="absolute right-1.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-gold px-1 text-[9px] font-bold text-bark ring-2 ring-cream"
+                >
+                  {count > 9 ? "9+" : count}
+                </span>
                 <Icon className={cn("h-5 w-5", active && "text-forest-700")} />
               </span>
               {navLabel(item, locale).split(" ")[0]}

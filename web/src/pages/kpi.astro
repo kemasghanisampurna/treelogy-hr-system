@@ -1,0 +1,16 @@
+---
+/**
+ * KPI & Kinerja. One API call (RLS: HR sees every KPI, others their own). The
+ * page has no interaction, so the component is rendered on the server only,
+ * as the Next.js server component was. No permission gate, as in Next.js.
+ */
+import App from "@/layouts/App.astro";
+import Kpi, { type KpiPageData } from "@/islands/Kpi";
+import { query } from "@/lib/api";
+
+const data = await query<KpiPageData>(Astro.locals, "kpi.page");
+---
+
+<App>
+  <Kpi data={data} />
+</App>

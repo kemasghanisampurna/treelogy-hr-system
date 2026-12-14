@@ -1,0 +1,29 @@
+---
+/**
+ * Inventaris. One API call (the items, newest first, and the active employees
+ * an item can be assigned to), then the module island. Same access rule as the
+ * Next.js page; `?item=<code>` (the QR label) opens one item.
+ */
+import App from "@/layouts/App.astro";
+import Inventory, { type InventoryPageData } from "@/islands/Inventory";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+// The menu is gated by the same permissions; this closes direct URL access.
+if (!can(me, "inventory.view") && !can(me, "inventory.manage")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<InventoryPageData>(Astro.locals, "inventory.page");
+---
+
+<App>
+  <Inventory
+    client:load
+    locale={locale}
+    initial={initial}
+    canManage={can(me, "inventory.manage") || can(me, "employees.manage")}
+    initialCode={Astro.url.searchParams.get("item")}
+  />
+</App>

@@ -13,7 +13,7 @@ import { backend } from "@/lib/api";
 import type { Me } from "@/lib/types";
 
 /** Pages for visitors who are not signed in. */
-const PUBLIC = new Set(["/login"]);
+const PUBLIC = new Set(["/login", "/forgot-password"]);
 
 /** Applies the Set-Cookie headers the API sent to the cookie header we forward. */
 function mergeCookies(header: string, setCookies: string[]): string {

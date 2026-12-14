@@ -1,0 +1,17 @@
+---
+/**
+ * Notifikasi. One API call (`notifications.page`: the caller's newest 100,
+ * scoped by RLS), then the island, which marks them read on open.
+ */
+import App from "@/layouts/App.astro";
+import Notifications, { type NotificationsPageData } from "@/islands/Notifications";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<NotificationsPageData>(Astro.locals, "notifications.page");
+---
+
+<App>
+  <Notifications client:load locale={locale} initial={initial} />
+</App>

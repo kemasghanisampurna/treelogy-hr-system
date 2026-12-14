@@ -39,7 +39,6 @@ pub struct Inner {
     pub storage: Storage,
 
     /// Auth Admin API (service-role key; optional, see [`crate::admin`]).
-    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
     pub admin: Admin,
 
     /// The `me` operation per user, briefly: it is read on every page.

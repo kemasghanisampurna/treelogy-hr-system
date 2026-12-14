@@ -1,0 +1,20 @@
+---
+/**
+ * Receipt Sales. Same access rule as the Next.js page: the menu permission
+ * `receipt.view`; marking orders shipped writes to real Shopify orders and
+ * needs its own `receipt.fulfill`. No page data: labels are read in the browser.
+ */
+import App from "@/layouts/App.astro";
+import ReceiptSales from "@/islands/ReceiptSales";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "receipt.view")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+---
+
+<App>
+  <ReceiptSales client:load locale={locale} canFulfill={can(me, "receipt.fulfill")} />
+</App>

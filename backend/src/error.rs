@@ -50,7 +50,6 @@ pub enum AppError {
 
     /// A feature needing the service-role key, on a server that has none.
     #[error("admin_unavailable")]
-    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
     AdminUnavailable,
 }
 

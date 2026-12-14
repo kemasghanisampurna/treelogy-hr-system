@@ -19,7 +19,7 @@ jsonwebtoken = { version = "12", default-features = false, features = ["rust_cry
 # In-memory cache for master data.
 moka = { version = "0.12", default-features = false, features = ["future"] }
 # Talks to Supabase Auth (sign-in, refresh, password change, signing keys).
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "multipart"] }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 # PostgreSQL through the Supabase transaction pooler.
@@ -34,6 +34,18 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 base64 = { version = "0.22", default-features = false, features = ["std"] }
 # Session user ids, and random tags for dollar-quoted literals.
 uuid = { version = "1", default-features = false, features = ["std", "serde", "v4"] }
+# Web push (RFC 8291 payload encryption, RFC 8292 VAPID), pure-Rust RustCrypto,
+# same generation as the crates jsonwebtoken already pulls in.
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "ecdsa", "std"] }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+hkdf = { version = "0.13", default-features = false }
+sha2 = { version = "0.11", default-features = false }
+# Qontak (Mekari) request signatures: HMAC-SHA256.
+hmac = { version = "0.13", default-features = false }
+# OS randomness: push salts and keys, reset codes.
+getrandom = { version = "0.4", default-features = false, features = ["std"] }
+# SMTP for reset codes and scheduled e-mails (rustls, no OpenSSL).
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 [profile.release]
 # Small, fast binary for the VPS: whole-program optimisation, no unwinding tables.

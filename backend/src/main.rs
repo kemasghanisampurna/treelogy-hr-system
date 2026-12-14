@@ -62,10 +62,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let warm = state.clone();
     tokio::spawn(async move { warm.db.warm_up(warm.config.db_min_connections).await });
 
+    // Push sender and, with JOBS_ENABLED, the scheduled jobs.
+    modules::platform::start(&state);
+
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(
         %bind_addr,
-        operations = ops::OPS.len(),
+        operations = ops::all().count(),
         jobs = state.config.jobs_enabled,
         public_url = %state.config.public_url,
         "treelogy hris api listening"

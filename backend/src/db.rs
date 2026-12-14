@@ -190,7 +190,6 @@ impl Db {
     /// # Errors
     ///
     /// Returns [`sqlx::Error`] for connection failures and database errors.
-    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
     pub async fn system(&self, sql: &'static str, args: &Value) -> Result<Bytes, sqlx::Error> {
         let text: Option<String> = sqlx::query_scalar(sql)
             .persistent(false)

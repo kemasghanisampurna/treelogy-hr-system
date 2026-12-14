@@ -1,16 +1,36 @@
 ---
+/**
+ * Beranda. Front-line workers get the clock-first home, HR and ops the
+ * operational dashboard, as the Next.js page decided (audienceFromPermissions);
+ * each is one API call, then the Dashboard island.
+ */
+import { audienceFromPermissions } from "@/components/layout/nav-items";
 import App from "@/layouts/App.astro";
+import Dashboard, { type DashboardOpsData, type DashboardSelfData } from "@/islands/Dashboard";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
 
 const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const firstName = (me.name || "Tim").split(" ")[0];
+const self = audienceFromPermissions(me.permissions) === "self";
+const selfData = self ? await query<DashboardSelfData>(Astro.locals, "platform.dashboard_self") : null;
+const opsData = self ? null : await query<DashboardOpsData>(Astro.locals, "platform.dashboard_ops");
+const perms = {
+  leaveApprove: can(me, "leave.approve"),
+  payrollProcess: can(me, "payroll.process"),
+  attendanceView: can(me, "attendance.view"),
+  employeesManage: can(me, "employees.manage"),
+};
 ---
 
 <App>
-  <div class="card p-6">
-    <p class="text-sm text-muted">Halo,</p>
-    <h2 class="font-display text-2xl font-bold text-ink">{me.name}</h2>
-    <p class="mt-1 text-sm text-muted">{me.roleName}</p>
-    <p class="mt-4 rounded-xl bg-gold-soft px-3 py-2 text-xs text-[#8a6512]">
-      Versi baru (Astro + Rust) sedang dibangun. Modul lain akan menyusul satu per satu.
-    </p>
-  </div>
+  {
+    selfData ? (
+      <Dashboard client:load locale={locale} firstName={firstName} mode="self" data={selfData} />
+    ) : (
+      opsData && <Dashboard client:load locale={locale} firstName={firstName} mode="ops" data={opsData} perms={perms} />
+    )
+  }
 </App>

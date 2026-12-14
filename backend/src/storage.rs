@@ -125,6 +125,11 @@ pub static BUCKETS: &[Bucket] = &[
         types: DOCUMENTS,
         folders: Folders::Named(&["files"]),
     },
+    Bucket {
+        id: "receipt-temp",
+        types: &[("application/pdf", "pdf")],
+        folders: Folders::Uuid,
+    },
 ];
 
 /// Looks a bucket up by id.

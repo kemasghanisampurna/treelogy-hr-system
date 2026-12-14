@@ -1,0 +1,24 @@
+---
+/**
+ * Hari Libur. One API call (every holiday, by date), then the module island.
+ * HR/admin and holders of `shifts.manage` may add and remove holidays.
+ */
+import App from "@/layouts/App.astro";
+import Holidays, { type HolidaysPageData } from "@/islands/Holidays";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<HolidaysPageData>(Astro.locals, "holidays.page");
+---
+
+<App>
+  <Holidays
+    client:load
+    locale={locale}
+    initial={initial}
+    canManage={can(me, "employees.manage") || can(me, "shifts.manage")}
+  />
+</App>

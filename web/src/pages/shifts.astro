@@ -1,0 +1,31 @@
+---
+/**
+ * Jadwal. One API call: the schedule templates and the active employees'
+ * schedules. Then the module island. `?employee=<id>` (from "Tambah Karyawan")
+ * opens that employee's editor, for those who manage schedules.
+ */
+import App from "@/layouts/App.astro";
+import Shifts, { type SchedulePageData } from "@/islands/Shifts";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<SchedulePageData>(Astro.locals, "schedule.page");
+const canManageShifts = can(me, "employees.manage") || can(me, "shifts.manage");
+const wanted = Astro.url.searchParams.get("employee");
+const focusEmployeeId =
+  canManageShifts && wanted && initial.employees.some((e) => e.id === wanted) ? wanted : null;
+---
+
+<App>
+  <Shifts
+    client:load
+    locale={locale}
+    initial={initial}
+    employeeId={me.employeeId}
+    canManageShifts={canManageShifts}
+    focusEmployeeId={focusEmployeeId}
+  />
+</App>

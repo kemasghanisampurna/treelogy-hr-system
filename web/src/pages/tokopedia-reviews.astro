@@ -1,0 +1,48 @@
+---
+/**
+ * Review Marketplace. Same access rule as the Next.js page (`reviews.view`).
+ * One API call: `GET /api/tokopedia-reviews`, the same route the screen
+ * reloads from: product map, run history, review ledger and the pull gate.
+ */
+import App from "@/layouts/App.astro";
+import TokopediaReviews from "@/islands/TokopediaReviews";
+import { backend } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import type { TokopediaState } from "@/lib/tokopedia/types";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "reviews.view")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+
+// Empty base, as readState() of the Next.js app when the database is unavailable
+// (168 h = DEFAULT_MIN_INTERVAL_HOURS).
+let initialState: TokopediaState = {
+  products: [],
+  runs: [],
+  reviews: [],
+  nextPullAt: null,
+  minIntervalHours: 168,
+  ready: false,
+};
+try {
+  const res = await backend(Astro.locals.cookie, "/api/tokopedia-reviews");
+  if (res.ok) {
+    const body = (await res.json()) as Partial<TokopediaState>;
+    if (Array.isArray(body.products)) initialState = body as TokopediaState;
+  }
+} catch {
+  // Keep the empty base: the screen still opens and can be retried.
+}
+---
+
+<App>
+  <TokopediaReviews
+    client:load
+    locale={locale}
+    initialState={initialState}
+    canPull={can(me, "reviews.pull")}
+    canManage={can(me, "reviews.manage")}
+  />
+</App>

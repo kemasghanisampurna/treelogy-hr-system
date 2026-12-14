@@ -1,0 +1,20 @@
+---
+/**
+ * Blast WhatsApp. Access deliberately follows the Receipt Sales menu
+ * (`receipt.view`), as in the Next.js page. Not a menu item, so the title is
+ * given here. The view loads its own data.
+ */
+import App from "@/layouts/App.astro";
+import WaBlast from "@/islands/WaBlast";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+if (!can(me, "receipt.view")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+---
+
+<App title="Blast WhatsApp">
+  <WaBlast client:load locale={locale} />
+</App>

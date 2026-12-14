@@ -1,0 +1,28 @@
+---
+/**
+ * Dokumen perusahaan. One API call (the documents, newest code first), then the
+ * module island. Same access rule as the Next.js page; `?doc=<code>` opens one.
+ */
+import App from "@/layouts/App.astro";
+import Documents, { type DocumentsPageData } from "@/islands/Documents";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+// The menu is gated by the same permissions; this closes direct URL access.
+if (!can(me, "documents.view") && !can(me, "documents.manage")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<DocumentsPageData>(Astro.locals, "documents.page");
+---
+
+<App>
+  <Documents
+    client:load
+    locale={locale}
+    initial={initial}
+    canManage={can(me, "documents.manage") || can(me, "employees.manage")}
+    initialCode={Astro.url.searchParams.get("doc")}
+  />
+</App>

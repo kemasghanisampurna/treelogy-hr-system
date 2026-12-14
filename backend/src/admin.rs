@@ -15,7 +15,6 @@ use serde_json::Value;
 use crate::{config::Config, error::AppError};
 
 /// Client for `<project>/auth/v1/admin`.
-#[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
 pub struct Admin {
     /// HTTP client.
     http: reqwest::Client,
@@ -27,7 +26,6 @@ pub struct Admin {
     key: Option<String>,
 }
 
-#[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
 impl Admin {
     /// Builds the client.
     ///

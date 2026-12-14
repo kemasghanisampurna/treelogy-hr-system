@@ -1,0 +1,20 @@
+---
+/**
+ * Struktur Organisasi. One API call (`org.page`: the active employees, without
+ * private fields), then the island. Open to every signed-in user, as in the
+ * Next.js app; editing needs `employees.manage`.
+ */
+import App from "@/layouts/App.astro";
+import OrgStructure, { type OrgPageData } from "@/islands/OrgStructure";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<OrgPageData>(Astro.locals, "org.page");
+---
+
+<App>
+  <OrgStructure client:load locale={locale} initial={initial} canManage={can(me, "employees.manage")} />
+</App>

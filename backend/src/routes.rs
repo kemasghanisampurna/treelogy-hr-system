@@ -24,7 +24,7 @@ use axum::{
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use tower_http::{compression::CompressionLayer, timeout::TimeoutLayer, trace::TraceLayer};
+use tower_http::{compression::CompressionLayer, trace::TraceLayer};
 
 use crate::{
     auth::{ACCESS_COOKIE, REFRESH_COOKIE, Session, Tokens, read_cookie},
@@ -39,6 +39,21 @@ const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// Longest a request may take before it is answered with a gateway timeout.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Longest a slow integration request may take (as on Vercel, where these ran up to 300 s).
+const LONG_REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Routes that call outside services in long loops (review pulls, Shopify fulfilment, PDF reading).
+const LONG_ROUTES: &[&str] = &[
+    "/api/tokopedia-reviews/pull",
+    "/api/tokopedia-reviews/ingest",
+    "/api/tokopedia-reviews/products/discover",
+    "/api/receipt-sales/fulfill",
+    "/api/receipt-sales/extract",
+    "/api/receipt-sales/match",
+    "/api/eligible-customers/bulk",
+    "/api/wa-blast/campaigns",
+];
 
 /// Most reads accepted in one batch request.
 const MAX_BATCH_CALLS: usize = 24;
@@ -100,20 +115,58 @@ pub fn router(state: AppState) -> Router {
         .route("/readyz", get(ready))
         .fallback(|| async { AppError::UnknownOperation("this address".to_owned()) })
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::GATEWAY_TIMEOUT,
-            REQUEST_TIMEOUT,
-        ))
+        .layer(middleware::from_fn(timeout_layer))
         // Brotli and Zstandard first, gzip for anything older.
         .layer(CompressionLayer::new().br(true).zstd(true).gzip(true))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
+/// Answers 504 when a request takes longer than its route allows.
+///
+/// Most routes get [`REQUEST_TIMEOUT`]; the integration routes in
+/// [`LONG_ROUTES`] (and anything below them) get [`LONG_REQUEST_TIMEOUT`].
+///
+/// # Arguments
+///
+/// * `request` - The incoming request.
+/// * `next` - The rest of the stack.
+///
+/// # Returns
+///
+/// The downstream response, or 504 on timeout.
+async fn timeout_layer(request: Request, next: Next) -> Response {
+    let limit = if is_long_route(request.uri().path()) {
+        LONG_REQUEST_TIMEOUT
+    } else {
+        REQUEST_TIMEOUT
+    };
+    match tokio::time::timeout(limit, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => StatusCode::GATEWAY_TIMEOUT.into_response(),
+    }
+}
+
+/// Whether `path` is one of [`LONG_ROUTES`] or below one.
+///
+/// # Arguments
+///
+/// * `path` - Request path.
+///
+/// # Returns
+///
+/// `true` for a long-running route.
+fn is_long_route(path: &str) -> bool {
+    LONG_ROUTES
+        .iter()
+        .any(|route| path == *route || path.strip_prefix(route).is_some_and(|rest| rest.starts_with('/')))
+}
+
 /// Rejects state-changing requests that could have come from another site.
 ///
-/// Such requests must carry a header a cross-site form cannot set, or come
-/// from a browser that marks them `Sec-Fetch-Site: same-origin`. Together
+/// Such requests must carry a header a cross-site form cannot set (the CSRF
+/// marker or `Authorization`), or come from a browser that marks them
+/// `Sec-Fetch-Site: same-origin`. Together
 /// with `SameSite=Lax` cookies this closes CSRF without any server-side state.
 ///
 /// # Arguments
@@ -134,7 +187,11 @@ async fn csrf_layer(request: Request, next: Next) -> Response {
         .headers()
         .get("sec-fetch-site")
         .is_some_and(|v| v == "same-origin");
-    if !safe && !marked && !same_origin {
+    // Machine endpoints authenticate with `Authorization: Bearer <secret>`. A
+    // cross-site form cannot set that header, and a cross-origin fetch() with it
+    // needs a CORS preflight this API never grants, so such requests are not CSRF.
+    let bearer = request.headers().contains_key(header::AUTHORIZATION);
+    if !safe && !marked && !same_origin && !bearer {
         return AppError::Forbidden("Permintaan ditolak (pemeriksaan asal permintaan).".to_owned()).into_response();
     }
     next.run(request).await
@@ -644,5 +701,13 @@ mod tests {
             find_op("drop.everything", true),
             Err(AppError::UnknownOperation(_))
         ));
+    }
+
+    #[test]
+    fn long_routes_match_exactly_or_below() {
+        assert!(super::is_long_route("/api/tokopedia-reviews/pull"));
+        assert!(super::is_long_route("/api/wa-blast/campaigns/abc/send"));
+        assert!(!super::is_long_route("/api/tokopedia-reviews/pullx"));
+        assert!(!super::is_long_route("/api/leave"));
     }
 }

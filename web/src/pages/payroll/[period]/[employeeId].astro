@@ -1,0 +1,26 @@
+---
+/**
+ * Detail Slip Gaji. One API call; `payroll.payslip` repeats the Next.js rules
+ * (valid period; payroll.process or employees.manage, or one's own payslip;
+ * a known employee) and answers 404 otherwise, shown as the not-found page.
+ */
+import App from "@/layouts/App.astro";
+import PayrollPayslip, { type PayslipPageData } from "@/islands/PayrollPayslip";
+import { ApiError, query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const { period = "", employeeId = "" } = Astro.params;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+
+let data: PayslipPageData;
+try {
+  data = await query<PayslipPageData>(Astro.locals, "payroll.payslip", { period, employeeId });
+} catch (err) {
+  if (err instanceof ApiError && err.status === 404) return Astro.rewrite("/404");
+  throw err;
+}
+---
+
+<App>
+  <PayrollPayslip client:load locale={locale} data={data} />
+</App>

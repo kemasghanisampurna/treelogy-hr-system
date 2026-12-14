@@ -66,14 +66,16 @@ export function Sidebar({
                   className={cn("h-[18px] w-[18px] shrink-0", active ? "text-lime" : "text-forest-100/60 group-hover:text-lime")}
                 />
                 <span className="flex-1">{navLabel(item, locale)}</span>
-                {count > 0 && (
-                  <span
-                    className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-bold text-bark"
-                    aria-label={`${count} perlu aksi`}
-                  >
-                    {count > 99 ? "99+" : count}
-                  </span>
-                )}
+                {/* Always rendered: the NavCounts island fills it in after first paint. */}
+                <span
+                  data-nav-count={item.href}
+                  data-nav-max="99"
+                  hidden={count <= 0}
+                  className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gold px-1.5 text-[11px] font-bold text-bark"
+                  aria-label={`${count} perlu aksi`}
+                >
+                  {count > 99 ? "99+" : count}
+                </span>
               </a>
             );
           })}

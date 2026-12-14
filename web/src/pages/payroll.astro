@@ -1,0 +1,19 @@
+---
+/**
+ * Payroll. One API call: `payroll.page` decides the mode as the Next.js page did
+ * (operational for `payroll.process` or `payroll.salary`, otherwise the caller's
+ * own payslips) and returns the payslips already computed. Like the Next.js
+ * page there is no permission gate: everyone signed in sees at least their own.
+ */
+import App from "@/layouts/App.astro";
+import Payroll, { type PayrollPageData } from "@/islands/Payroll";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<PayrollPageData>(Astro.locals, "payroll.page");
+---
+
+<App>
+  <Payroll client:load locale={locale} initial={initial} />
+</App>

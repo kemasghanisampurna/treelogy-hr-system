@@ -1,0 +1,30 @@
+---
+/**
+ * Perjalanan Dinas. One API call (requests scoped by RLS, every employee, today
+ * in WITA), then the module island. Same access rule as the Next.js page.
+ */
+import App from "@/layouts/App.astro";
+import Travel, { type TravelPageData } from "@/islands/Travel";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can } from "@/lib/types";
+
+const me = Astro.locals.me;
+// The menu is gated by the same permission; this closes direct URL access.
+if (!can(me, "travel.view")) return Astro.redirect("/dashboard");
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const initial = await query<TravelPageData>(Astro.locals, "travel.page");
+---
+
+<App>
+  <Travel
+    client:load
+    locale={locale}
+    initial={initial}
+    currentEmployeeId={me.employeeId}
+    canApproveAll={can(me, "travel.approve")}
+    canFinalize={can(me, "travel.finalize") || can(me, "employees.manage")}
+    canRequestForOthers={can(me, "employees.manage")}
+  />
+</App>
