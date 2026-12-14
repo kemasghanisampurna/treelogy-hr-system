@@ -125,33 +125,33 @@ Pola per modul (wajib untuk setiap fase 2–7):
   (di Next update itu ditolak RLS diam-diam).
 
 ### Fase 3 — Cuti, lembur, shift, hari libur, tabungan libur (+ B2)
-- [ ] leave (bukti → bucket), overtime (bukti), shifts & jadwal/template, holidays, tabungan.
-- [ ] B1 sudah ada (alasan tolak wajib) — pastikan ikut terport.
-- [ ] B2 batas waktu persetujuan + eskalasi: kolom `due_at` + job eskalasi (aktif saat cutover, D2).
+- [x] leave (bukti → bucket), overtime (bukti), shifts & jadwal/template, holidays, tabungan. (0100, 0101)
+- [x] B1 sudah ada (alasan tolak wajib) — pastikan ikut terport.
+- [ ] (menunggu jawaban HR) B2 batas waktu persetujuan + eskalasi: kolom `due_at` + job eskalasi (aktif saat cutover, D2).
 
 ### Fase 4 — Orang & akses
-- [ ] profile, employees (buat akun → Auth Admin, KTP, kontrak + `contracts/doc`), org-structure,
+- [x] profile, employees (buat akun → Auth Admin, KTP, kontrak + `contracts/doc`), org-structure,
       access (peran & izin), super-admin, users.
-- [ ] Lupa sandi (OTP via SMTP) di Rust: `auth/forgot/*`, rate limit nginx.
-- [ ] Push: `push/subscribe`, pengirim VAPID di Rust, `hris.notify` ikut mengirim push lewat antrean.
+- [x] Lupa sandi (OTP via SMTP) di Rust: `auth/forgot/*`, rate limit nginx.
+- [x] Push: `push/subscribe`, pengirim VAPID di Rust, `hris.notify` ikut mengirim push lewat antrean.
 
 ### Fase 5 — Payroll & KPI
-- [ ] payroll (217 baris halaman + komponen), kpi.
+- [x] payroll (217 baris halaman + komponen), kpi.
 
 ### Fase 6 — Dokumen & aset
-- [ ] travel, documents, letters, inventory — tiap bucket masuk `BUCKETS`.
+- [x] travel, documents, letters, inventory — tiap bucket masuk `BUCKETS`.
 
 ### Fase 7 — Penjualan & integrasi
-- [ ] receipt-sales (ekstraksi AI, omni tracking), eligible-customers, tokopedia-reviews (ingest
+- [x] receipt-sales (ekstraksi AI, omni tracking), eligible-customers, tokopedia-reviews (ingest
       dengan secret), wa-blast (Qontak). Secret di `api.env`.
 
 ### Fase 8 — Job & dashboard
-- [ ] Job Rust: cleanup-storage, contract-reminders, clock-reminders, holiday-greetings,
-      wa-blast-worker, eskalasi B2. `JOBS_ENABLED=false` sampai cutover.
-- [ ] Dashboard sungguhan (362 baris halaman Next) + `nav-counts`.
+- [x] Job Rust: cleanup-storage, contract-reminders, clock-reminders, holiday-greetings,
+      wa-blast-worker (eskalasi B2 menyusul). `JOBS_ENABLED=false` sampai cutover.
+- [x] Dashboard sungguhan (362 baris halaman Next) + `nav-counts`.
 
 ### Fase 9 — Cutover
-- [ ] Checklist di `rewrite-astro-rust.md`; uji paritas semua modul; matikan cron Vercel, nyalakan
+- [ ] Checklist di `claudedocs/cutover-checklist.md` (ganti `rewrite-astro-rust.md`); uji paritas semua modul; matikan cron Vercel, nyalakan
       `JOBS_ENABLED`; arahkan pengguna; Vercel jadi cadangan baca-saja 2 minggu.
 
 ---

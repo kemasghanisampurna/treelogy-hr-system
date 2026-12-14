@@ -1,0 +1,71 @@
+# Checklist cutover: Next.js (Vercel) → Astro + Rust (VPS)
+
+Status per 14 Des 2026 (commit 32b653b, branch `rewrite/astro-rust`):
+- **Port:** 22 halaman sudah diport dan live paralel di https://hris.treelogy-services.my.id.
+- **Data:** satu database Supabase dipakai oleh kedua aplikasi.
+- **Job:** job terjadwal di VPS masih **mati** (`JOBS_ENABLED=false`), jadi Vercel dan pg_cron yang
+  menjalankannya.
+
+Cutover = memindahkan pengguna dan job ke VPS, lalu mematikan Vercel. Kerjakan berurutan.
+
+## A. Uji penerimaan (sebelum cutover, oleh pengguna)
+- [ ] Login di VPS dengan akun HR dan akun karyawan biasa.
+- [ ] Coba tiap menu: absensi (clock in/out + selfie), cuti, lembur, pembayaran, karyawan,
+      payroll, perjalanan dinas, dokumen, surat, inventaris, receipt sales, ulasan, WA blast.
+- [ ] Bandingkan angka dashboard dan payroll dengan aplikasi Next untuk periode yang sama.
+- [ ] Laporkan bug. Perbaikan di-deploy dengan `deploy/deploy.sh`.
+
+## B. Rahasia di server (`/etc/treelogy-hris/api.env`, 0600)
+Nama sama persis dengan environment Vercel. Nilainya disalin dari Vercel oleh pengguna.
+Setelah mengisi, jalankan `sudo systemctl restart treelogy-hris-api`.
+
+| Variabel | Dipakai untuk |
+|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi, bersih-bersih storage |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push (kunci **sama** dengan Vercel agar langganan lama tetap berlaku) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail kode lupa sandi |
+| `OTP_SECRET` | hash kode lupa sandi (sama dengan Vercel) |
+| `STORE_NAME`, `ADMIN_API_KEY`, `ADMIN_API_KEY_COMBINED_DISCOUNT`, `COMBINED_DISCOUNT_API_URL`, `COMBINED_DISCOUNT_ADMIN_SECRET` | Shopify: receipt sales, pelanggan eligible, ulasan |
+| `TOKOPEDIA_INGEST_SECRET` (+ opsional `TOKOPEDIA_MIN_INTERVAL_HOURS`) | ingest ulasan dari mesin luar |
+| `CLIENT_ID_QONTAK`, `CLIENT_SECRET_QONTAK` | WA blast |
+| `OMNICHANNEL_API_URL`, `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
+| `APP_ORIGIN` (opsional) | tautan di e-mail/push |
+
+Di `/etc/treelogy-hris/web.env`: `GOOGLE_MAP_API_KEY` dan `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Setelah
+mengisi, jalankan `sudo systemctl restart treelogy-hris-web`.
+
+## C. Hari cutover (berurutan, ±15 menit)
+1. [ ] Terapkan migrasi `supabase/migrations/0107z_schema_push_outbox.sql`. Isinya tabel
+       `push_outbox` plus trigger di `notifications`; baris yang ditulis Next dilewati.
+2. [ ] Matikan job pg_cron yang memanggil Vercel:
+       ```sql
+       select cron.alter_job(1, active := false); -- clock-reminders  (*/5 * * * *)
+       select cron.alter_job(3, active := false); -- holiday-greetings (0 23 * * *)
+       select cron.alter_job(4, active := false); -- wa-blast-worker  (* * * * *)
+       ```
+3. [ ] Hapus `crons` dari `vercel.json` di `main` (cleanup-storage, contract-reminders), atau
+       matikan project Vercel. Langkah ini men-deploy main, jadi lakukan sengaja.
+4. [ ] Di `/etc/treelogy-hris/api.env`, set `JOBS_ENABLED=true`, restart API, lalu periksa log
+       `journalctl -u treelogy-hris-api -f`: job harus terjadwal tanpa error.
+5. [ ] Arahkan pengguna ke domain VPS. Pilih salah satu:
+       (a) bagikan URL baru dan pasang redirect dari Vercel, atau
+       (b) pindahkan domain lama ke VPS (DNS + `certbot`).
+       Untuk PWA yang sudah terpasang, pengguna perlu memasang ulang dari domain baru.
+6. [ ] Pantau 1–2 hari: log API/web, notifikasi lonceng/push, absensi masuk, dan WA blast terkirim.
+
+## D. Rollback
+- **Job:** set `JOBS_ENABLED=false`, lalu aktifkan lagi pg_cron 1/3/4 (`active := true`) dan crons
+  Vercel.
+- **Pengguna:** kembalikan URL/DNS ke Vercel. Datanya sama, jadi tidak ada migrasi balik.
+- **Binary API:** `deploy.sh` menyimpan `.prev` (lihat output health di akhir deploy).
+
+## E. Celah paritas yang diketahui (diterima atau ditunda)
+- **Ekstraksi PDF di server** (`/api/receipt-sales/extract`) selalu 422. Ini hanya jalur cadangan;
+  jalur utama membaca PDF di browser. Butuh crate PDF bila jalur cadangan diperlukan.
+- **Foto surat lama** yang diganti tidak dihapus dari storage. Butuh policy delete atau service key.
+- **Detail slip gaji:** pemegang `employees.manage` tanpa hak gaji bisa membuka slip orang lain.
+  Perilaku ini sama dengan Next; perbaiki di kedua aplikasi.
+- **Tidak ada URL `/api/cron/*`.** Job berjalan di dalam proses API, jadi uji manual holiday
+  greetings (`?dry=1`) tidak tersedia.
+- **Kirim/ulang WA blast** baru diproses pada tik worker berikutnya (≤1 menit), tidak langsung.
+- **B2** (tenggat persetujuan + eskalasi) belum dibangun, menunggu jawaban HR.
