@@ -32,7 +32,7 @@ pub struct Op {
 /// # Returns
 ///
 /// The operation.
-const fn read(name: &'static str, sql: &'static str) -> Op {
+pub const fn read(name: &'static str, sql: &'static str) -> Op {
     Op {
         name,
         sql,
@@ -50,7 +50,7 @@ const fn read(name: &'static str, sql: &'static str) -> Op {
 /// # Returns
 ///
 /// The operation.
-const fn write(name: &'static str, sql: &'static str) -> Op {
+pub const fn write(name: &'static str, sql: &'static str) -> Op {
     Op { name, sql, write: true }
 }
 
@@ -90,7 +90,7 @@ cross join lateral (
 
 /// All operations.
 ///
-/// Payment requests (migration 0094) and attendance (0095): the functions in the private `hris` schema
+/// Core operations (`me`) and payment requests (migration 0094): the functions in the private `hris` schema
 /// carry the validation, four-eyes approval and notifications; RLS decides
 /// which rows each caller sees and may change.
 pub static OPS: &[Op] = &[
@@ -100,20 +100,6 @@ pub static OPS: &[Op] = &[
     write("payment.revise", "select hris.payment_revise($1)"),
     write("payment.decide", "select hris.payment_decide($1)"),
     write("payment.set_paid", "select hris.payment_set_paid($1)"),
-    // Attendance (migration 0095). Called by the routes in `attendance.rs`, which
-    // answer at the Next.js addresses; a reply's `_status` becomes the HTTP status.
-    read("attendance.page", "select hris.attendance_page()"),
-    write("attendance.clock", "select hris.attendance_clock($1)"),
-    write("attendance.decide", "select hris.clock_approval_decide($1)"),
-    read("attendance.bulk_read", "select hris.attendance_bulk_read($1)"),
-    write("attendance.bulk", "select hris.attendance_bulk($1)"),
-    write("attendance.settings_save", "select hris.attendance_settings_save($1)"),
-    read("attendance.export", "select hris.attendance_export($1)"),
-    write(
-        "attendance.set_late_reason",
-        "select hris.attendance_set_late_reason($1)",
-    ),
-    read("attendance.history", "select hris.attendance_history($1)"),
 ];
 
 /// Looks an operation up by name.
@@ -128,9 +114,19 @@ pub static OPS: &[Op] = &[
 pub fn find(name: &str) -> Option<&'static Op> {
     static INDEX: OnceLock<HashMap<&'static str, &'static Op>> = OnceLock::new();
     INDEX
-        .get_or_init(|| OPS.iter().map(|op| (op.name, op)).collect())
+        .get_or_init(|| all().map(|op| (op.name, op)).collect())
         .get(name)
         .copied()
+}
+
+/// Every operation: the core table and each module's (see [`crate::modules::OPS`]).
+///
+/// # Returns
+///
+/// An iterator over all operations.
+pub fn all() -> impl Iterator<Item = &'static Op> {
+    OPS.iter()
+        .chain(crate::modules::OPS.iter().flat_map(|table| table.iter()))
 }
 
 #[cfg(test)]
@@ -140,10 +136,11 @@ mod tests {
     /// Operation names are unique, so a lookup can never pick the wrong one.
     #[test]
     fn operation_names_are_unique() {
-        let mut names: Vec<_> = OPS.iter().map(|op| op.name).collect();
+        let mut names: Vec<_> = all().map(|op| op.name).collect();
+        let total = names.len();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), OPS.len());
+        assert_eq!(names.len(), total);
     }
 
     /// The profile operation exists and is a read.

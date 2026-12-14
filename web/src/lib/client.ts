@@ -39,9 +39,18 @@ export function writeOp<T>(op: string, args: Record<string, unknown>): Promise<A
   });
 }
 
-/** Uploads one file to a private bucket; the API picks the stored name. */
-export function uploadFile(bucket: string, file: Blob, contentType: string): Promise<ApiResult<{ path: string }>> {
-  return send<{ path: string }>(`/api/files/${bucket}`, {
+/**
+ * Uploads one file to a private bucket; the API picks the stored name,
+ * `<folder>/<uuid>.<ext>` (folder: the given one, else the caller's employee id).
+ */
+export function uploadFile(
+  bucket: string,
+  file: Blob,
+  contentType: string,
+  folder?: string,
+): Promise<ApiResult<{ path: string }>> {
+  const query = folder ? `?folder=${encodeURIComponent(folder)}` : "";
+  return send<{ path: string }>(`/api/files/${bucket}${query}`, {
     method: "POST",
     headers: { "content-type": contentType },
     body: file,

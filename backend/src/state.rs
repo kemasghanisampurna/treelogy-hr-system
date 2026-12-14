@@ -8,6 +8,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
+    admin::Admin,
     auth::{Auth, Session},
     config::Config,
     db::Db,
@@ -37,6 +38,10 @@ pub struct Inner {
     /// Private file buckets, reached as the caller.
     pub storage: Storage,
 
+    /// Auth Admin API (service-role key; optional, see [`crate::admin`]).
+    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
+    pub admin: Admin,
+
     /// The `me` operation per user, briefly: it is read on every page.
     profiles: Cache<Uuid, Bytes>,
 }
@@ -53,17 +58,19 @@ impl Inner {
     /// * `db` - Database access.
     /// * `auth` - Session verifier and auth client.
     /// * `storage` - Storage client.
+    /// * `admin` - Auth Admin client.
     ///
     /// # Returns
     ///
     /// The state, with an empty profile cache.
-    pub fn new(config: Config, db: Db, auth: Auth, storage: Storage) -> Self {
+    pub fn new(config: Config, db: Db, auth: Auth, storage: Storage, admin: Admin) -> Self {
         Self {
             profiles: Cache::builder().max_capacity(10_000).time_to_live(PROFILE_TTL).build(),
             config,
             db,
             auth,
             storage,
+            admin,
         }
     }
 

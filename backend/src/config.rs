@@ -37,6 +37,11 @@ pub struct Config {
 
     /// Public address of the web app, without a trailing slash: links in e-mails point here.
     pub public_url: String,
+
+    /// Supabase service-role key. Only for the Auth Admin API (creating accounts,
+    /// setting passwords) and scheduled jobs; never used for a user's request.
+    /// Optional: without it those features answer `admin_unavailable`.
+    pub service_role_key: Option<String>,
 }
 
 /// A missing or malformed environment variable.
@@ -141,6 +146,7 @@ impl Config {
                 .unwrap_or_else(|| "https://hris.treelogy-services.my.id".to_owned())
                 .trim_end_matches('/')
                 .to_owned(),
+            service_role_key: optional("SUPABASE_SERVICE_ROLE_KEY"),
         })
     }
 }

@@ -234,3 +234,374 @@ export interface Employee {
   /** Upah per jam (Rp) — hanya dipakai saat contractType = 'parttime'. */
   hourlyRate?: number;
 }
+
+// ---- Rest of the Next.js app's types (src/lib/types.ts), for the remaining modules ----
+
+export type Role = "admin" | "hr" | "manager" | "employee";
+
+/** Hari libur: 'public' = semua off; 'religious' = hanya karyawan seagama off. */
+export interface Holiday {
+  id: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  type: "public" | "religious";
+  religion?: Religion | null; // diisi saat type='religious'
+}
+
+/** Satu kontrak kerja dalam riwayat karyawan. */
+export interface EmployeeContract {
+  id: string;
+  employeeId: string;
+  type: "probation" | "pkwt" | "pkwtt" | "magang" | "harian" | "parttime";
+  startDate: string;
+  endDate?: string | null; // null = berkelanjutan
+  status: "active" | "ended";
+  note?: string | null;
+  docPath?: string | null; // signed contract document in the private `contract-docs` bucket
+}
+
+/** Pola jadwal kerja yang bisa diterapkan ke banyak karyawan sekaligus. */
+export interface ScheduleTemplate {
+  id: string;
+  name: string;
+  workDays: number[]; // 0=Min..6=Sab
+  workStart: string; // "HH:MM"
+  workEnd: string; // "HH:MM"
+}
+
+export interface Shift {
+  id: string;
+  name: string;
+  team: Team;
+  startTime: string; // "07:00"
+  endTime: string; // "15:00"
+  breakMinutes: number;
+  overtimeAfter: string; // "15:00"
+  color: string;
+}
+
+export interface ShiftAssignment {
+  id: string;
+  employeeId: string;
+  shiftId: string;
+  date: string;
+}
+
+export type LeaveType = "annual" | "sick" | "unpaid" | "tukar-libur" | "company";
+
+export interface LeaveRequest {
+  id: string;
+  employeeId: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  days: number;
+  reason: string;
+  status: RequestStatus;
+  approver?: string | null;
+  /** Why the request was rejected — written by the approver, shown to the requester. */
+  rejectionReason?: string | null;
+  /** Dual approval: manager (atasan) approves first, then HR finalises. */
+  managerApprover?: string | null;
+  managerApprovedAt?: string | null;
+  hrApprover?: string | null;
+  hrApprovedAt?: string | null;
+  requestedAt: string;
+  /** Storage path of the optional proof file (image/PDF); null when none. */
+  proofPath?: string | null;
+  /** Alasan penolakan yang memicu revisi ini — konteks bagi penyetuju saat
+   *  pengajuan dikirim ulang. Kosong pada kiriman pertama. */
+  revisionNote?: string | null;
+}
+
+export interface OvertimeRequest {
+  id: string;
+  employeeId: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // "HH:MM"
+  endTime: string; // "HH:MM"
+  hours: number; // duration in hours (decimal)
+  reason: string;
+  ratePerHour: number; // baseSalary / 20 / 8, snapshotted at request time
+  amount: number; // total pay per contract type (PKWT/part-time flat; PKWTT 1.5×/2×)
+  /** Contract type snapshotted at request time, so `amount` stays explainable. */
+  contractType?: ContractType;
+  status: RequestStatus; // approval flow
+  approver?: string | null;
+  /** Why the request was rejected — written by the approver, shown to the requester. */
+  rejectionReason?: string | null;
+  /** Dual approval: manager (atasan) approves first, then HR finalises. */
+  managerApprover?: string | null;
+  managerApprovedAt?: string | null;
+  hrApprover?: string | null;
+  hrApprovedAt?: string | null;
+  proofPath?: string | null;
+  requestedAt: string;
+  /** Alasan penolakan yang memicu revisi ini (lihat LeaveRequest). */
+  revisionNote?: string | null;
+}
+
+export type NotifTone = "approved" | "rejected" | "paid" | "pending";
+
+export interface AppNotification {
+  id: string;
+  employeeId: string;
+  type: string;
+  tone: NotifTone;
+  title: string;
+  body: string;
+  href: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface LeaveBalance {
+  employeeId: string;
+  annualQuota: number;
+  annualUsed: number;
+  sickUsed: number;
+  /** Tabungan libur — saved leave/day-off bank (in days). */
+  tabunganLibur: number;
+}
+
+/** Day-off in lieu / swap day for the factory. @deprecated — superseded by TabunganEntry. */
+export interface DayOffInLieu {
+  id: string;
+  employeeId: string;
+  workedDate: string; // worked on a rest day / holiday
+  offDate: string; // taking the day off instead
+  reason: string;
+  status: RequestStatus;
+}
+
+/** Direction of a tabungan libur ledger entry. */
+export type TabunganKind = "deposit" | "withdrawal";
+
+/**
+ * One movement in an employee's tabungan libur (saved day-off bank).
+ * `deposit` adds days (earned by working a rest day / outside hours),
+ * `withdrawal` spends them (taking a saved day off). The cached balance on
+ * LeaveBalance.tabunganLibur is the sum of all approved entries.
+ */
+export interface TabunganEntry {
+  id: string;
+  employeeId: string;
+  kind: TabunganKind;
+  days: number; // magnitude in days (always > 0)
+  eventDate: string; // worked_date (deposit) or off_date (withdrawal)
+  reason: string;
+  source: "manual" | "attendance"; // 'attendance' = auto-created from a rest-day clock-in
+  sourceId?: string | null; // attendance record id when source='attendance'
+  status: RequestStatus;
+  approver?: string | null;
+  /** Alasan penolakan dari HR — ditampilkan ke karyawan pengaju. */
+  rejectionReason?: string | null;
+  proofPath?: string | null;
+  requestedAt: string;
+  decidedAt?: string | null;
+}
+
+export interface PayrollRun {
+  id: string;
+  period: string; // YYYY-MM
+  status: PayrollStatus;
+  createdAt: string;
+  paidAt?: string | null;
+  employeeCount: number;
+}
+
+// Payroll sederhana: net = pokok + tunjangan + lembur − potongan absen.
+// Lembur (dari modul Lembur yang disetujui) DISATUKAN ke gaji. Tanpa BPJS/PPh.
+export interface Payslip {
+  id: string;
+  runId: string;
+  employeeId: string;
+  period: string;
+  workingDays: number;
+  presentDays: number;
+  baseSalary: number;
+  allowance: number;
+  /** Part-time saja: upah per jam yang dipakai (snapshot saat slip dihitung). */
+  hourlyRate?: number;
+  /** Part-time saja: total jam dibayar = jam terjadwal (range jam) × hari hadir. */
+  paidHours?: number;
+  overtimePay: number;
+  overtimeHours: number;
+  absenceDeduction: number;
+  /** Days of approved unpaid leave in the period. */
+  unpaidLeaveDays: number;
+  /** Deduction for unpaid leave = round(baseSalary / 21 × unpaidLeaveDays). */
+  unpaidLeaveDeduction: number;
+  grossPay: number; // pokok + tunjangan + lembur
+  netPay: number; // grossPay − potongan absen − potongan cuti tanpa gaji
+}
+
+export type TravelTransport = "company_vehicle" | "flight" | "train" | "other";
+
+export interface TravelRequest {
+  id: string;
+  employeeId: string;
+  /** Jabatan saat pengajuan (snapshot) — riwayat tetap benar setelah promosi. */
+  jobTitle: string;
+
+  purpose: string;
+  destination: string;
+  departureDate: string; // YYYY-MM-DD
+  returnDate: string; // YYYY-MM-DD
+  /** Dihitung server dari kedua tanggal (inklusif) — bukan diketik pengaju. */
+  durationDays: number;
+  transport: TravelTransport;
+  /** Diisi hanya saat transport = 'other'. */
+  transportOther?: string | null;
+  accommodationRequired: boolean;
+  accommodationDetails?: string | null;
+
+  costTransport: number;
+  costAccommodation: number;
+  costPerDiem: number;
+  costOther: number;
+  /** Dihitung server = jumlah keempat komponen di atas. */
+  costTotal: number;
+
+  advanceRequired: boolean;
+  advanceAmount: number;
+
+  remarks?: string | null;
+  /** Bukti persetujuan atasan di bucket privat `travel-files` — wajib untuk
+   *  pengajuan baru; baris lama (sebelum fitur ini) boleh kosong. */
+  approvalPath?: string | null;
+  /** Pernyataan karyawan — wajib dicentang sebelum bisa dikirim. */
+  confirmed: boolean;
+  /** Catatan penyetuju saat pengajuan DIKEMBALIKAN untuk diperbaiki. Kosong
+   *  begitu pengaju mengirim ulang. Berbeda dari rejectionReason (final). */
+  revisionNote?: string | null;
+
+  status: RequestStatus;
+  approver?: string | null;
+  rejectionReason?: string | null;
+  managerApprover?: string | null;
+  managerApprovedAt?: string | null;
+  hrApprover?: string | null;
+  hrApprovedAt?: string | null;
+  requestedAt: string;
+}
+
+/* ============================================================
+   Inventaris kantor
+   ============================================================ */
+
+/** Entitas pemilik aset (sesuai register aset keuangan). */
+export type InventoryCompany = "PMA" | "PMDN";
+
+/** Kode kategori aset baku — ikut sheet register aset. */
+export type InventoryCategory =
+  | "LND"
+  | "VEH"
+  | "FMT"
+  | "MCH"
+  | "OFC"
+  | "FUR"
+  | "ELC"
+  | "LVS"
+  | "BIO"
+  | "OTH";
+
+/** Kondisi fisik barang. */
+export type InventoryCondition = "baik" | "perlu_servis" | "rusak" | "hilang";
+
+/** Status pemakaian barang. */
+export type InventoryStatus = "tersedia" | "dipakai" | "perawatan" | "pensiun";
+
+export interface InventoryItem {
+  id: string;
+  /** Kode aset unik yang dibuat database (PMA-OFC-0001; data lama INV-0001). Inilah isi QR-nya. */
+  code: string;
+  name: string;
+  company: InventoryCompany;
+  category: InventoryCategory;
+  brand?: string | null;
+  serialNo?: string | null;
+  quantity: number;
+  unit: string; // unit, pcs, box, set, rim…
+  condition: InventoryCondition;
+  status: InventoryStatus;
+  location?: string | null;
+  /** Penanggung jawab barang (employee id); null = belum dipegang siapa pun. */
+  assignedTo?: string | null;
+  purchaseDate?: string | null; // YYYY-MM-DD
+  purchasePrice: number;
+  /** Foto barang di bucket privat `inventory-photos`. */
+  photoPath?: string | null;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ============================================================
+   Dokumen perusahaan
+   ============================================================ */
+
+export type DocumentCategory =
+  | "legal"
+  | "perizinan"
+  | "kontrak"
+  | "keuangan"
+  | "pajak"
+  | "sdm"
+  | "sop"
+  | "sertifikat"
+  | "lainnya";
+
+export interface CompanyDocument {
+  id: string;
+  /** Kode dokumen unik yang dibuat database (DOC-0001). */
+  code: string;
+  name: string;
+  category: DocumentCategory;
+  /** Nomor resmi dokumen (nomor akta, nomor izin, nomor kontrak…). */
+  docNumber?: string | null;
+  issueDate?: string | null; // YYYY-MM-DD
+  /** Kosong = berlaku selamanya (mis. akta pendirian). */
+  expiryDate?: string | null; // YYYY-MM-DD
+  /** Berkas di bucket privat `company-documents`. */
+  filePath?: string | null;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ============================================================
+   Surat Keluar (agenda surat keluar)
+   ============================================================ */
+
+/** Departemen tujuan surat — menentukan singkatan pada nomornya. */
+export type LetterDept = "hr_ga" | "sales" | "finance" | "farm" | "factory";
+
+export interface OutgoingLetter {
+  id: string;
+  /** Nomor surat resmi utuh, mis. "0001/HRD-TRM/VIII/2026". Dibuat database. */
+  code: string;
+  department: LetterDept;
+  /** Bagian penyusun kode — dipakai untuk menyaring & mengurutkan. */
+  seq: number;
+  year: number;
+  month: number;
+  /** Nama penerbit nomor; kosong bila akunnya sudah dihapus. */
+  createdByName?: string | null;
+  createdAt: string;
+  /** Judul surat yang diisi saat diarsipkan. */
+  title?: string | null;
+  /** Foto surat fisik di bucket privat `letter-files` (`<id>/<uuid>.<ext>`). */
+  photoPath?: string | null;
+}
+
+export interface Kpi {
+  id: string;
+  employeeId: string;
+  metric: string;
+  period: string;
+  target: number;
+  actual: number;
+  unit: string;
+  weight: number; // %
+}

@@ -47,6 +47,11 @@ pub enum AppError {
     /// The database could not be reached or the pool is exhausted.
     #[error("Database sedang sibuk atau tidak bisa dihubungi. Coba lagi sebentar lagi.")]
     Unavailable,
+
+    /// A feature needing the service-role key, on a server that has none.
+    #[error("admin_unavailable")]
+    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
+    AdminUnavailable,
 }
 
 impl AppError {
@@ -62,7 +67,7 @@ impl AppError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::UnknownOperation(_) => StatusCode::NOT_FOUND,
             Self::Rule(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::AuthUpstream | Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::AuthUpstream | Self::Unavailable | Self::AdminUnavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

@@ -169,6 +169,37 @@ impl Db {
         Ok(text.map_or_else(|| Bytes::from_static(b"null"), Bytes::from))
     }
 
+    /// Runs a statement as the service itself, outside any user's session.
+    ///
+    /// For scheduled jobs and other work no signed-in user starts. The statement
+    /// runs as the API's own database role (not `authenticated`), so it can only
+    /// call what that role was granted: by convention `SECURITY DEFINER`
+    /// functions in the `hris` schema made for the purpose (`grant execute … to
+    /// hris_app`). It receives `args` as `$1` (jsonb) and must return one text
+    /// value, e.g. `select hris.job_cleanup($1)::text`.
+    ///
+    /// # Arguments
+    ///
+    /// * `sql` - A constant statement.
+    /// * `args` - Its arguments.
+    ///
+    /// # Returns
+    ///
+    /// The statement's text result (`null` when it returned SQL NULL).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`sqlx::Error`] for connection failures and database errors.
+    #[allow(dead_code, reason = "infrastructure for modules being ported; remove once used")]
+    pub async fn system(&self, sql: &'static str, args: &Value) -> Result<Bytes, sqlx::Error> {
+        let text: Option<String> = sqlx::query_scalar(sql)
+            .persistent(false)
+            .bind(Json(args))
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(text.map_or_else(|| Bytes::from_static(b"null"), Bytes::from))
+    }
+
     /// Opens the pool's idle connections ahead of the first request.
     ///
     /// A new connection costs a TLS handshake and a SCRAM exchange with another

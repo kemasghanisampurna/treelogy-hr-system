@@ -5,7 +5,7 @@
 //! POST     /api/x/{op}      write operation
 //! POST     /api/batch       several reads in one request, run concurrently
 //! POST     /api/files/{bucket}          upload a file      GET /api/files/{bucket}/{*path}  open one
-//! *        /api/attendance/*        attendance, at the Next.js addresses (see `attendance.rs`)
+//! *        /api/<module>/*          ported modules, at the Next.js addresses (see `modules`)
 //! POST     /api/auth/login | logout                              GET /api/auth/session
 //! GET      /healthz | /readyz
 //! ```
@@ -27,10 +27,9 @@ use serde_json::{Map, Value};
 use tower_http::{compression::CompressionLayer, timeout::TimeoutLayer, trace::TraceLayer};
 
 use crate::{
-    attendance,
     auth::{ACCESS_COOKIE, REFRESH_COOKIE, Session, Tokens, read_cookie},
     error::AppError,
-    ops,
+    modules, ops,
     state::AppState,
     storage::{self, MAX_FILE_BYTES},
 };
@@ -91,7 +90,7 @@ pub fn router(state: AppState) -> Router {
             post(upload_file).layer(DefaultBodyLimit::max(MAX_FILE_BYTES)),
         )
         .route("/api/files/{bucket}/{*path}", get(open_file))
-        .merge(attendance::routes())
+        .merge(modules::routes())
         .layer(middleware::from_fn_with_state(state.clone(), session_layer))
         .layer(middleware::from_fn(csrf_layer));
 
@@ -392,14 +391,16 @@ async fn batch(
 /// `POST /api/files/{bucket}`: stores one file for the caller.
 ///
 /// The body is the file itself, its `Content-Type` the file's type. The name is
-/// chosen here (`<employee id>/<random uuid>.<ext>`), which is the folder rule the
-/// bucket's policies and the payment functions expect.
+/// chosen here, `<folder>/<random uuid>.<ext>`: the folder is `?folder=` when
+/// given (checked against the bucket's rule; the storage policies decide
+/// whether the caller may write there), else the caller's employee id.
 ///
 /// # Arguments
 ///
 /// * `state` - Shared application state.
 /// * `caller` - Session resolved by [`session_layer`].
 /// * `bucket_id` - Bucket from the path.
+/// * `query` - `folder`, optional.
 /// * `headers` - Request headers (for the content type).
 /// * `body` - File content.
 ///
@@ -415,6 +416,7 @@ async fn upload_file(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Path(bucket_id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
     headers: axum::http::HeaderMap,
     body: Bytes,
 ) -> Result<Response, AppError> {
@@ -430,12 +432,20 @@ async fn upload_file(
     if body.is_empty() {
         return Err(AppError::BadRequest("invalid_input".to_owned()));
     }
-    let profile: Value = serde_json::from_slice(&state.profile(session).await?).map_err(|_| AppError::Internal)?;
-    let employee = profile
-        .get("employeeId")
-        .and_then(Value::as_str)
-        .ok_or_else(|| AppError::Forbidden("no_employee".to_owned()))?;
-    let path = format!("{employee}/{}.{ext}", uuid::Uuid::new_v4());
+    let folder = match query.get("folder").filter(|f| !f.is_empty()) {
+        Some(folder) if bucket.valid_folder(folder) => folder.clone(),
+        Some(_) => return Err(AppError::BadRequest("invalid_folder".to_owned())),
+        None => {
+            let profile: Value =
+                serde_json::from_slice(&state.profile(session).await?).map_err(|_| AppError::Internal)?;
+            profile
+                .get("employeeId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| AppError::Forbidden("no_employee".to_owned()))?
+                .to_owned()
+        }
+    };
+    let path = format!("{folder}/{}.{ext}", uuid::Uuid::new_v4());
     let essence = content_type.split(';').next().unwrap_or(content_type).trim();
     state
         .storage

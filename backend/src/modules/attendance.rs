@@ -20,22 +20,38 @@ use std::collections::HashMap;
 use axum::{
     Extension, Json, Router,
     extract::{Query, State},
-    http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Redirect, Response},
+    http::StatusCode,
+    response::Response,
     routing::{get, patch, post, put},
 };
 use base64::Engine as _;
 use bytes::Bytes;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::{
-    error::AppError,
-    ops,
+    compat::{answer, error, fail, open_signed, query_args, reply, run},
+    ops::{Op, read, write},
     routes::Caller,
     state::AppState,
     storage::{self, MAX_SELFIE_BYTES, SELFIES},
 };
+
+/// Operations of this module (migrations 0095, 0096). A reply's `_status` becomes the HTTP status.
+pub static OPS: &[Op] = &[
+    read("attendance.page", "select hris.attendance_page()"),
+    write("attendance.clock", "select hris.attendance_clock($1)"),
+    write("attendance.decide", "select hris.clock_approval_decide($1)"),
+    read("attendance.bulk_read", "select hris.attendance_bulk_read($1)"),
+    write("attendance.bulk", "select hris.attendance_bulk($1)"),
+    write("attendance.settings_save", "select hris.attendance_settings_save($1)"),
+    read("attendance.export", "select hris.attendance_export($1)"),
+    write(
+        "attendance.set_late_reason",
+        "select hris.attendance_set_late_reason($1)",
+    ),
+    read("attendance.history", "select hris.attendance_history($1)"),
+];
 
 /// The attendance routes; the session and CSRF layers are added by the caller.
 ///
@@ -50,122 +66,6 @@ pub fn routes() -> Router<AppState> {
         .route("/api/attendance/settings", put(settings))
         .route("/api/attendance/export", get(export))
         .route("/api/attendance/photo", get(photo))
-}
-
-/// A JSON reply no shared cache may keep.
-///
-/// # Arguments
-///
-/// * `status` - HTTP status.
-/// * `body` - JSON body.
-///
-/// # Returns
-///
-/// The response.
-fn reply(status: StatusCode, body: Value) -> Response {
-    let mut response = (status, Json(body)).into_response();
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
-    response
-}
-
-/// An error in the Next.js shape, `{ "error": "<code>" }`.
-///
-/// # Arguments
-///
-/// * `status` - HTTP status.
-/// * `code` - Error code the components translate.
-///
-/// # Returns
-///
-/// The response.
-fn error(status: StatusCode, code: &str) -> Response {
-    reply(status, json!({ "error": code }))
-}
-
-/// Renders a failure; a missing session answers as the Next.js routes did.
-///
-/// # Arguments
-///
-/// * `failure` - What went wrong.
-///
-/// # Returns
-///
-/// The response.
-fn fail(failure: AppError) -> Response {
-    match failure {
-        AppError::Unauthorized => error(StatusCode::UNAUTHORIZED, "unauthorized"),
-        other => other.into_response(),
-    }
-}
-
-/// Runs an operation and splits the HTTP status from its reply.
-///
-/// # Arguments
-///
-/// * `state` - Shared application state.
-/// * `caller` - The caller.
-/// * `name` - Operation name (see [`crate::ops`]).
-/// * `args` - Its arguments.
-///
-/// # Returns
-///
-/// The status (`_status`, or 200) and the body without `_status`.
-///
-/// # Errors
-///
-/// Returns [`AppError`] when not signed in or when the database fails.
-async fn run(state: &AppState, caller: &Caller, name: &str, args: &Value) -> Result<(StatusCode, Value), AppError> {
-    let session = caller.require()?;
-    let op = ops::find(name).ok_or(AppError::Internal)?;
-    let raw = state.run(session, op, args).await?;
-    let mut body: Value = serde_json::from_slice(&raw).map_err(|_| AppError::Internal)?;
-    let status = body
-        .as_object_mut()
-        .and_then(|fields| fields.remove("_status"))
-        .and_then(|s| s.as_u64())
-        .and_then(|s| u16::try_from(s).ok())
-        .and_then(|s| StatusCode::from_u16(s).ok())
-        .unwrap_or(StatusCode::OK);
-    Ok((status, body))
-}
-
-/// Runs an operation and answers with its reply.
-///
-/// # Arguments
-///
-/// * `state` - Shared application state.
-/// * `caller` - The caller.
-/// * `name` - Operation name.
-/// * `args` - Its arguments.
-///
-/// # Returns
-///
-/// The response.
-async fn answer(state: &AppState, caller: &Caller, name: &str, args: &Value) -> Response {
-    match run(state, caller, name, args).await {
-        Ok((status, body)) => reply(status, body),
-        Err(failure) => fail(failure),
-    }
-}
-
-/// Query-string arguments as a JSON object of strings.
-///
-/// # Arguments
-///
-/// * `query` - The parsed query string.
-///
-/// # Returns
-///
-/// The object.
-fn query_args(query: HashMap<String, String>) -> Value {
-    Value::Object(
-        query
-            .into_iter()
-            .map(|(k, v)| (k, Value::String(v)))
-            .collect::<Map<_, _>>(),
-    )
 }
 
 /// Takes the selfie out of a clock body and decodes it.
@@ -349,30 +249,20 @@ async fn photo(
     Extension(caller): Extension<Caller>,
     Query(query): Query<PhotoQuery>,
 ) -> Response {
-    let Some(path) = query.path.filter(|p| !p.is_empty()) else {
-        return error(StatusCode::BAD_REQUEST, "missing_path");
-    };
-    let Some(session) = caller.0.as_ref() else {
-        return error(StatusCode::UNAUTHORIZED, "unauthorized");
-    };
-    if !storage::valid_selfie_path(&path) {
-        return error(StatusCode::NOT_FOUND, "not_found");
-    }
-    match state.storage.sign(&session.access_token, SELFIES, &path).await {
-        Ok(Some(url)) => {
-            let mut response = Redirect::temporary(&url).into_response();
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
-            response
-        }
-        Ok(None) => error(StatusCode::NOT_FOUND, "not_found"),
-        Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
-    }
+    open_signed(
+        &state,
+        &caller,
+        SELFIES,
+        query.path.as_deref(),
+        storage::valid_selfie_path,
+    )
+    .await
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     /// The selfie leaves the body; only a real image counts as a photo.
@@ -405,7 +295,7 @@ mod tests {
             ("attendance.settings_save", true),
             ("attendance.export", false),
         ] {
-            assert!(ops::find(name).is_some_and(|op| op.write == write), "{name}");
+            assert!(crate::ops::find(name).is_some_and(|op| op.write == write), "{name}");
         }
     }
 }

@@ -32,19 +32,100 @@ pub struct Bucket {
 
     /// Accepted content types and the extension each is stored under.
     pub types: &'static [(&'static str, &'static str)],
+
+    /// Which first-level folders the API writes and opens.
+    pub folders: Folders,
 }
 
-/// Buckets open to the API. A bucket is added here as its module is ported.
-pub static BUCKETS: &[Bucket] = &[Bucket {
-    id: "payment-files",
-    types: &[
-        ("image/jpeg", "jpg"),
-        ("image/png", "png"),
-        ("image/webp", "webp"),
-        ("image/heic", "heic"),
-        ("application/pdf", "pdf"),
-    ],
-}];
+/// The folder rule of a bucket, as the Next.js app used it (`prepareFileForBucket(bucket, folder, …)`).
+pub enum Folders {
+    /// A UUID: the employee (or record) the file belongs to.
+    Uuid,
+
+    /// One of these fixed names (e.g. `items` for inventory photos).
+    Named(&'static [&'static str]),
+}
+
+/// Images and PDF.
+const IMAGES_PDF: &[(&str, &str)] = &[
+    ("image/jpeg", "jpg"),
+    ("image/png", "png"),
+    ("image/webp", "webp"),
+    ("image/heic", "heic"),
+    ("application/pdf", "pdf"),
+];
+
+/// Images, PDF and office documents (the full list of the Next.js upload helper).
+const DOCUMENTS: &[(&str, &str)] = &[
+    ("image/jpeg", "jpg"),
+    ("image/png", "png"),
+    ("image/webp", "webp"),
+    ("image/heic", "heic"),
+    ("application/pdf", "pdf"),
+    ("application/msword", "doc"),
+    (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "docx",
+    ),
+    ("application/vnd.ms-excel", "xls"),
+    (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "xlsx",
+    ),
+    (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "pptx",
+    ),
+];
+
+/// Buckets open to `/api/files`. The storage policies of each still decide who may write and read.
+pub static BUCKETS: &[Bucket] = &[
+    Bucket {
+        id: "payment-files",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "leave-proofs",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "overtime-proofs",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "travel-files",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "letter-files",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "contract-docs",
+        types: DOCUMENTS,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "ktp-photos",
+        types: IMAGES_PDF,
+        folders: Folders::Uuid,
+    },
+    Bucket {
+        id: "inventory-photos",
+        types: IMAGES_PDF,
+        folders: Folders::Named(&["items"]),
+    },
+    Bucket {
+        id: "company-documents",
+        types: DOCUMENTS,
+        folders: Folders::Named(&["files"]),
+    },
+];
 
 /// Looks a bucket up by id.
 ///
@@ -74,10 +155,28 @@ impl Bucket {
         self.types.iter().find(|(t, _)| *t == essence).map(|(_, ext)| *ext)
     }
 
+    /// Whether `folder` is a first-level folder of this bucket.
+    ///
+    /// # Arguments
+    ///
+    /// * `folder` - Folder name.
+    ///
+    /// # Returns
+    ///
+    /// `true` when the bucket's rule allows it.
+    pub fn valid_folder(&self, folder: &str) -> bool {
+        match self.folders {
+            Folders::Uuid => is_uuid(folder),
+            Folders::Named(names) => names.contains(&folder),
+        }
+    }
+
     /// Whether `path` is a file name this API could have issued for this bucket.
     ///
-    /// Paths are always `<uuid>/<uuid>.<ext>`: nothing else (no `..`, no nested
-    /// folders, no other bucket's files) is passed on to the storage server.
+    /// Paths are always `<folder>/<uuid>.<ext>` with a folder of the bucket's
+    /// rule: nothing else (no `..`, no nested folders, no other bucket's files)
+    /// is passed on to the storage server. `.jpeg` and `.bin` (files the
+    /// Next.js app stored without a known type) are readable too.
     ///
     /// # Arguments
     ///
@@ -93,9 +192,10 @@ impl Bucket {
         let Some((stem, ext)) = file.rsplit_once('.') else {
             return false;
         };
-        is_uuid(folder)
+        let ext = ext.to_ascii_lowercase();
+        self.valid_folder(folder)
             && is_uuid(stem)
-            && (self.types.iter().any(|(_, e)| *e == ext.to_ascii_lowercase()) || ext.eq_ignore_ascii_case("jpeg"))
+            && (self.types.iter().any(|(_, e)| *e == ext) || ext == "jpeg" || ext == "bin")
     }
 }
 
@@ -313,7 +413,10 @@ mod tests {
         assert!(!b.valid_path("../secret.pdf"));
         assert!(!b.valid_path("5d1e9f5d-d7b9-4249-8fc6-c94065956176/../x.pdf"));
         assert!(!b.valid_path(&format!("{ok}/more.pdf")));
-        assert!(bucket("ktp-photos").is_none());
+        assert!(bucket("attendance-selfies").is_none());
+        let items = bucket("inventory-photos").expect("bucket");
+        assert!(items.valid_path("items/0b6f5c1e-2a8f-4c55-9d0e-1f2a3b4c5d6e.webp"));
+        assert!(!items.valid_path(ok));
     }
 
     /// Selfie paths: the current and the first naming, nothing else.

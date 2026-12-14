@@ -16,11 +16,13 @@
 // Every item is documented, private ones included: this is the reference for whoever maintains it next.
 #![cfg_attr(all(not(debug_assertions), not(test)), deny(clippy::missing_docs_in_private_items))]
 
-mod attendance;
+mod admin;
 mod auth;
+mod compat;
 mod config;
 mod db;
 mod error;
+mod modules;
 mod ops;
 mod routes;
 mod state;
@@ -52,8 +54,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = db::Db::connect(&config)?;
     let auth = auth::Auth::new(&config)?;
     let storage = storage::Storage::new(&config)?;
+    let admin = admin::Admin::new(&config)?;
     let bind_addr = config.bind_addr.clone();
-    let state: state::AppState = Arc::new(state::Inner::new(config, db, auth, storage));
+    let state: state::AppState = Arc::new(state::Inner::new(config, db, auth, storage, admin));
 
     // Open the idle connections in the background: the server answers health checks meanwhile.
     let warm = state.clone();
