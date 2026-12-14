@@ -11,7 +11,7 @@
 //! The caller is signed out, so the codes table is reached through
 //! `hris.forgot_*` (system calls, migration 0107) and the password is set
 //! with the Auth Admin API (service-role key). Codes are stored hashed with
-//! the same pepper as Next.js (`OTP_SECRET`, else the service-role key), so a
+//! the same pepper as Next.js (the service-role key), so a
 //! code requested on one app can be used on the other.
 
 use axum::{Router, extract::State, http::StatusCode, response::Response, routing::post};
@@ -130,11 +130,10 @@ fn valid_code(code: &str) -> bool {
 ///
 /// # Returns
 ///
-/// `OTP_SECRET`, else the service-role key, else `treelogy-otp`.
+/// The service-role key, else `treelogy-otp`. (`OTP_SECRET` is not set on
+/// Vercel, so the Next.js app uses the service-role key too.)
 fn pepper(service_key: Option<&str>) -> String {
-    mail::env("OTP_SECRET")
-        .or_else(|| service_key.map(str::to_owned))
-        .unwrap_or_else(|| "treelogy-otp".to_owned())
+    service_key.map_or_else(|| "treelogy-otp".to_owned(), str::to_owned)
 }
 
 /// `hashCode()`: SHA-256 hex of `<email>.<code>.<pepper>`.

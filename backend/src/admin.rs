@@ -151,4 +151,52 @@ impl Admin {
             Err(AppError::AuthUpstream)
         }
     }
+
+    /// Issues a link to a private storage object with the service role (the
+    /// Next.js app's `admin.storage.from(bucket).createSignedUrl(path, seconds)`).
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - Bucket id.
+    /// * `path` - Object path inside it.
+    /// * `seconds` - How long the link works.
+    ///
+    /// # Returns
+    ///
+    /// The absolute link, or `None` when storage has no such object.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::AdminUnavailable`] without a key; [`AppError::AuthUpstream`]
+    /// when storage does not answer.
+    pub async fn sign_object(&self, bucket: &str, path: &str, seconds: u32) -> Result<Option<String>, AppError> {
+        let key = self.key.as_deref().ok_or(AppError::AdminUnavailable)?;
+        let response = self
+            .http
+            .post(format!("{}/sign/{bucket}/{path}", self.storage))
+            .header("apikey", key)
+            .bearer_auth(key)
+            .json(&serde_json::json!({ "expiresIn": seconds }))
+            .send()
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "storage did not answer");
+                AppError::AuthUpstream
+            })?;
+        if response.status().is_client_error() {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            tracing::error!(status = %response.status(), bucket, "storage signing refused");
+            return Err(AppError::AuthUpstream);
+        }
+        let body: Value = response.json().await.map_err(|_| AppError::AuthUpstream)?;
+        let signed = body
+            .get("signedURL")
+            .and_then(Value::as_str)
+            .ok_or(AppError::AuthUpstream)?;
+        // `storage` ends in `/object`; the signed path starts at `/object/sign/...`.
+        let base = self.storage.trim_end_matches("/object");
+        Ok(Some(format!("{base}{signed}")))
+    }
 }

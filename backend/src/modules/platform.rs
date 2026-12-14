@@ -13,13 +13,13 @@
 //! POST             /api/auth/forgot/request  e-mail a reset code
 //! POST             /api/auth/forgot/verify   check a code
 //! POST             /api/auth/forgot/reset    set a new password
-//! GET|POST         /api/cron/{job}           run a scheduled job now (CRON_SECRET / cron_secrets)
+//! GET|POST         /api/cron/{job}           run a pg_cron job now (cron_secrets token)
 //! ```
 //!
 //! Environment (same names as the Next.js app): `NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
 //! `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-//! `SMTP_PASS`, `SMTP_FROM`, `OTP_SECRET`, `APP_ORIGIN`, `CLIENT_ID_QONTAK`,
-//! `CLIENT_SECRET_QONTAK`, `CRON_SECRET`; plus `SUPABASE_SERVICE_ROLE_KEY` and `JOBS_ENABLED`
+//! `SMTP_PASS`, `SMTP_FROM`, `CLIENT_ID_QONTAK`,
+//! `CLIENT_SECRET_QONTAK`; plus `SUPABASE_SERVICE_ROLE_KEY` and `JOBS_ENABLED`
 //! of the API's own configuration.
 
 mod forgot;

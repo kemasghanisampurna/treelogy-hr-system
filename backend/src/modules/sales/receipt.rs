@@ -2331,12 +2331,9 @@ async fn fulfill_many(items: &[Value], notify: bool) -> Vec<Value> {
 ///
 /// # Returns
 ///
-/// `OMNICHANNEL_API_URL` without trailing slashes, or the production default.
+/// The production omnichannel (`OMNICHANNEL_API_URL` is not set on Vercel either).
 fn omni_base() -> String {
-    env("OMNICHANNEL_API_URL")
-        .unwrap_or_else(|| "https://api.treelogy-services.my.id".to_owned())
-        .trim_end_matches('/')
-        .to_owned()
+    "https://api.treelogy-services.my.id".to_owned()
 }
 
 /// Whether the omnichannel secret is configured (at least 24 characters).

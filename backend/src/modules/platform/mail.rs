@@ -197,22 +197,6 @@ pub(super) async fn send_otp(to: &str, code: &str) -> Result<(), String> {
     .await
 }
 
-/// The app's public origin for links in e-mails (`appOrigin()`): `APP_ORIGIN`, else `PUBLIC_URL`.
-///
-/// # Arguments
-///
-/// * `public_url` - The configured public URL of this deployment.
-///
-/// # Returns
-///
-/// The origin without a trailing slash.
-pub(super) fn app_origin(public_url: &str) -> String {
-    env("APP_ORIGIN")
-        .unwrap_or_else(|| public_url.to_owned())
-        .trim_end_matches('/')
-        .to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

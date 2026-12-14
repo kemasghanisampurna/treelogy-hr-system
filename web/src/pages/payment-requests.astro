@@ -1,11 +1,12 @@
 ---
 /**
- * Pengajuan Pembayaran. One API call (the list, already filtered by RLS to what
- * this user may see), then the module island. Same access rule as the Next.js page.
+ * Pengajuan Pembayaran. Two parallel API calls (the list, already filtered by RLS
+ * to what this user may see, and its signed attachment links), then the module island. Same access rule as the Next.js page.
  */
 import App from "@/layouts/App.astro";
 import PaymentRequests from "@/islands/PaymentRequests";
-import { query } from "@/lib/api";
+import { backend, query } from "@/lib/api";
+import type { PaymentFileLinks } from "@/components/payment-requests/payment-view";
 import type { Locale } from "@/lib/i18n";
 import { can, type PaymentRequest } from "@/lib/types";
 import { witaToday } from "@/lib/utils";
@@ -16,16 +17,15 @@ if (!can(me, "payment.request") && !can(me, "payment.manage") && !can(me, "payme
 }
 
 const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
-const requests = await query<PaymentRequest[]>(Astro.locals, "payment.list");
-
-// Absolute links, so they also work from the exported Excel file (after signing in).
-const host = Astro.request.headers.get("x-forwarded-host") ?? Astro.request.headers.get("host") ?? Astro.url.host;
-const proto = Astro.request.headers.get("x-forwarded-proto") ?? Astro.url.protocol.replace(":", "");
-const origin = `${proto}://${host}`;
-const link = (path: string) => `${origin}/api/files/payment-files/${path}`;
-const fileLinks = Object.fromEntries(
-  requests.map((r) => [r.id, { invoices: (r.invoicePaths ?? []).map(link), approval: r.approvalPath ? link(r.approvalPath) : "" }]),
-);
+// The list, and the signed attachment links of the same requests (for the
+// exported sheet: they open without signing in, as in the Next.js app). The
+// API signs, so the key never reaches this server.
+const [requests, fileLinks] = await Promise.all([
+  query<PaymentRequest[]>(Astro.locals, "payment.list"),
+  backend(Astro.locals.cookie, "/api/payment-requests/file-links")
+    .then((r) => (r.ok ? (r.json() as Promise<PaymentFileLinks>) : ({} as PaymentFileLinks)))
+    .catch(() => ({}) as PaymentFileLinks),
+]);
 const canManage = can(me, "payment.manage") || can(me, "employees.manage");
 ---
 

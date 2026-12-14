@@ -13,6 +13,7 @@ pub mod attendance;
 pub mod docs;
 pub mod employees;
 pub mod leave;
+pub mod payments;
 pub mod payroll;
 pub mod people;
 pub mod platform;
@@ -25,6 +26,7 @@ pub static OPS: &[&[Op]] = &[
     docs::OPS,
     employees::OPS,
     leave::OPS,
+    payments::OPS,
     payroll::OPS,
     people::OPS,
     platform::OPS,
@@ -43,6 +45,7 @@ pub fn routes() -> Router<AppState> {
         .merge(docs::routes())
         .merge(employees::routes())
         .merge(leave::routes())
+        .merge(payments::routes())
         .merge(payroll::routes())
         .merge(people::routes())
         .merge(platform::routes())

@@ -528,7 +528,7 @@ async fn contract_reminders(state: &AppState) -> Result<Value, String> {
         .unwrap_or_default();
     let (mut sent, mut failed) = (0_u32, 0_u32);
     if mail::configured() {
-        let origin = mail::app_origin(&state.config.public_url);
+        let origin = state.config.public_url.trim_end_matches('/');
         for email in emails {
             let text = |k: &str| email.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
             let (heading, message) = (text("heading"), text("message"));
@@ -768,8 +768,9 @@ async fn holiday_greetings(state: &AppState, date: Option<&str>, dry: bool) -> R
 
 // ---- /api/cron/* --------------------------------------------------------------------------------
 
-/// The scheduled jobs at their Next.js addresses, so `pg_cron` or a person can
-/// start one by hand (with `JOBS_ENABLED=false` too, as on Vercel).
+/// The jobs `pg_cron` starts, at their Next.js addresses (with
+/// `JOBS_ENABLED=false` too, as on Vercel). contract-reminders and
+/// cleanup-storage were Vercel Cron jobs: here only the scheduler runs them.
 ///
 /// # Returns
 ///
@@ -778,19 +779,19 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/cron/{job}", get(cron_route).post(cron_route))
 }
 
-/// Whether the request carries the job's secret: `Bearer $CRON_SECRET`, or
-/// for the jobs `pg_cron` starts, the token stored in `cron_secrets`.
+/// Whether the request carries the job's `cron_secrets` token (what `pg_cron`
+/// sends). The token is compared in the database and never read out.
 ///
 /// # Arguments
 ///
 /// * `state` - Shared application state.
 /// * `headers` - Request headers.
-/// * `stored` - The `cron_secrets` name accepted too, if any.
+/// * `name` - The job's `cron_secrets` name.
 ///
 /// # Returns
 ///
 /// `true` when authorized.
-async fn cron_authorized(state: &AppState, headers: &HeaderMap, stored: Option<&str>) -> bool {
+async fn cron_authorized(state: &AppState, headers: &HeaderMap, name: &str) -> bool {
     let auth = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -798,10 +799,6 @@ async fn cron_authorized(state: &AppState, headers: &HeaderMap, stored: Option<&
     let Some(token) = auth.strip_prefix("Bearer ").filter(|t| !t.is_empty()) else {
         return false;
     };
-    if mail::env("CRON_SECRET").is_some_and(|secret| same(secret.as_bytes(), token.as_bytes())) {
-        return true;
-    }
-    let Some(name) = stored else { return false };
     call(
         state,
         "select hris.job_cron_check($1)::text",
@@ -809,20 +806,6 @@ async fn cron_authorized(state: &AppState, headers: &HeaderMap, stored: Option<&
     )
     .await
     .is_ok_and(|r| r.get("ok") == Some(&Value::Bool(true)))
-}
-
-/// Compares two secrets in time independent of where they differ.
-///
-/// # Arguments
-///
-/// * `a` - One.
-/// * `b` - The other.
-///
-/// # Returns
-///
-/// Whether they are equal.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0_u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 /// Answers a job's outcome as the Next.js route did.
@@ -853,9 +836,8 @@ fn cron_reply(result: Result<Value, String>) -> Response {
 
 /// `GET|POST /api/cron/{job}`: runs one scheduled job now and answers its summary.
 ///
-/// `clock-reminders`, `holiday-greetings` and `wa-blast-worker` also accept
-/// their `cron_secrets` token (what `pg_cron` sends); `cleanup-storage` and
-/// `contract-reminders` only `CRON_SECRET`. `holiday-greetings` takes
+/// `clock-reminders`, `holiday-greetings` and `wa-blast-worker`, each with its
+/// `cron_secrets` token as a bearer. `holiday-greetings` takes
 /// `?dry=1` and `?date=YYYY-MM-DD`. A job already running here answers
 /// `{ ok, busy }` instead of starting twice.
 ///
@@ -875,15 +857,13 @@ async fn cron_route(
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    let (gate, stored) = match job.as_str() {
-        "wa-blast-worker" => (WA_GATE, Some("wa-blast-worker")),
-        "clock-reminders" => (CLOCK_GATE, Some("clock-reminders")),
-        "holiday-greetings" => (HOLIDAY_GATE, Some("holiday-greetings")),
-        "contract-reminders" => (CONTRACT_GATE, None),
-        "cleanup-storage" => (CLEANUP_GATE, None),
+    let gate = match job.as_str() {
+        "wa-blast-worker" => WA_GATE,
+        "clock-reminders" => CLOCK_GATE,
+        "holiday-greetings" => HOLIDAY_GATE,
         _ => return error(StatusCode::NOT_FOUND, "not_found"),
     };
-    if !cron_authorized(&state, &headers, stored).await {
+    if !cron_authorized(&state, &headers, &job).await {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     let Some(pass) = gate.enter() else {
@@ -892,8 +872,6 @@ async fn cron_route(
     let result = match job.as_str() {
         "wa-blast-worker" => Ok(wa_drain(&state).await),
         "clock-reminders" => clock_reminders(&state).await,
-        "contract-reminders" => contract_reminders(&state).await,
-        "cleanup-storage" => cleanup_storage(&state).await,
         _ => {
             let date = query.get("date").map(String::as_str).filter(|d| valid_date(d));
             let dry = query.get("dry").map(String::as_str) == Some("1");
@@ -950,14 +928,6 @@ mod tests {
     fn messages() {
         let (title, _) = pick(&CLOCK_IN);
         assert!(CLOCK_IN.iter().any(|(t, _)| *t == title));
-    }
-
-    /// Secrets compare by content and length.
-    #[test]
-    fn secret_compare() {
-        assert!(same(b"abc", b"abc"));
-        assert!(!same(b"abc", b"abd"));
-        assert!(!same(b"abc", b"abcd"));
     }
 
     /// Only the `YYYY-MM-DD` shape overrides the holiday date.

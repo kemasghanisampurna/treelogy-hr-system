@@ -28,15 +28,16 @@ Cara termudah, dari laptop:
 
 | Variabel | Dipakai untuk |
 |---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi, bersih-bersih storage, hapus foto surat lama, berkas singgah receipt |
+| `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi (juga pengaman kode lupa sandi), bersih-bersih storage, hapus foto surat lama, berkas singgah receipt, lampiran pembayaran |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push (kunci **sama** dengan Vercel agar langganan lama tetap berlaku) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail kode lupa sandi |
-| `OTP_SECRET` | hash kode lupa sandi (sama dengan Vercel) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail lupa sandi, pengingat kontrak, ucapan libur |
 | `STORE_NAME`, `ADMIN_API_KEY` | Shopify: receipt sales |
 | `CLIENT_ID_QONTAK`, `CLIENT_SECRET_QONTAK` | WA blast |
-| `OMNICHANNEL_API_URL`, `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
-| `CRON_SECRET` | memanggil `/api/cron/*` dengan tangan (`Authorization: Bearer …`) |
-| `APP_ORIGIN` (opsional) | tautan di e-mail/push |
+| `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
+| `FILE_LINK_SECRET` | tautan lampiran pembayaran tanpa login (**sama** dengan Vercel agar tautan lama tetap berlaku) |
+
+Tidak dipakai di VPS: `OTP_SECRET`, `APP_ORIGIN`, `OMNICHANNEL_API_URL` (tidak ada di Vercel; nilai
+bawaannya dipakai), `CRON_SECRET` (job berjalan di dalam API; pg_cron memakai `cron_secrets`).
 
 Di `/etc/treelogy-hris/web.env`: `GOOGLE_MAP_API_KEY` dan `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Setelah
 mengisi, jalankan `sudo systemctl restart treelogy-hris-web`.
@@ -72,11 +73,13 @@ Ditutup 14 Des 2026:
   `/internal/pdf-text` di layanan web (Node), yang menjalankan kode Next yang sama (pdf.js +
   `lib/receipt`). nginx menjawab 404 untuk `/internal/`.
 - **Foto surat lama** yang diganti dihapus dengan service key, seperti Next.
-- **URL `/api/cron/{job}`** tersedia (GET/POST), dengan otorisasi yang sama seperti Next:
-  `CRON_SECRET`, atau token `cron_secrets` untuk clock-reminders, holiday-greetings dan
-  wa-blast-worker (migrasi `0108_hris_cron`). `holiday-greetings?dry=1&date=YYYY-MM-DD` bisa dipakai
+- **URL `/api/cron/{job}`** tersedia (GET/POST) untuk tiga job yang dipanggil pg_cron:
+  clock-reminders, holiday-greetings dan wa-blast-worker, dengan token `cron_secrets`
+  (migrasi `0108_hris_cron`). contract-reminders dan cleanup-storage hanya dijalankan penjadwal. `holiday-greetings?dry=1&date=YYYY-MM-DD` bisa dipakai
   untuk uji. Saat cutover, pg_cron 1/3/4 boleh diarahkan ke URL VPS sebagai ganti dimatikan, asalkan
   `JOBS_ENABLED` tetap `false`; job yang sedang berjalan tidak dimulai dua kali.
+- **Tautan lampiran pembayaran** bertanda tangan (`/api/payment-requests/file?path=&t=`), bisa
+  dibuka tanpa login seperti Next, dengan kunci `FILE_LINK_SECRET` yang sama.
 - **Kirim/ulang WA blast** langsung menguras antrean, seperti `after(() => runDrain())` di Next.
   Ini hanya berjalan bila kredensial Qontak terisi. Lease database mencegah tabrakan dengan worker
   Next.

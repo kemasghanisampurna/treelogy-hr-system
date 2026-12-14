@@ -520,7 +520,7 @@ async fn upload_file(
 /// # Returns
 ///
 /// An HTML response.
-fn file_message(status: StatusCode, title: &str, text: &str) -> Response {
+pub(crate) fn file_message(status: StatusCode, title: &str, text: &str) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"id\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
 <title>{title} · Treelogy HRIS</title><style>body{{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f6f4ea;\
