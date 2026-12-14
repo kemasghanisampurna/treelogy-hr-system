@@ -4,11 +4,13 @@
  * - the sidebar/bottom-bar badges and the bell's unread dot, fetched from
  *   `/api/nav-counts` after first paint (app-shell.tsx) and written into the
  *   server-rendered placeholders (`data-nav-count`, `data-unread-dot`);
- * - the service worker (production only), the silent push re-subscription and
- *   the one-time "turn on notifications" prompt after sign-in.
+ * - the service worker (production only), the silent push re-subscription,
+ *   the one-time "turn on notifications" prompt after sign-in and the
+ *   "install the app" banner on phones.
  */
 import { useEffect } from "react";
 import { LocaleProvider } from "@/components/layout/locale-context";
+import { InstallPrompt } from "@/components/pwa/install-prompt";
 import { NotifyPrompt } from "@/components/pwa/notify-prompt";
 import { PushAutoSync } from "@/components/pwa/push-auto-sync";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
@@ -66,6 +68,7 @@ export default function PlatformShell({ locale, vapidPublicKey }: { locale: Loca
         <ServiceWorkerRegister />
         <PushAutoSync />
         <NotifyPrompt />
+        <InstallPrompt />
       </ToastProvider>
     </LocaleProvider>
   );

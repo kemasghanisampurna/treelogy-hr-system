@@ -1,14 +1,43 @@
 /* Treelogy Workspace — Service Worker (Astro + Rust)
 
-   Web push only, as the "Web Push" part of the Next.js app's public/sw.js:
-   show the notification, open the page on tap. There is deliberately no fetch
-   handler: pages and data always come from the network, so nothing of one
-   user is ever cached for the next person on a shared device. */
+   Web push (as the Next.js app's public/sw.js) plus one offline fallback: a
+   page navigation waits for the network at most NAV_TIMEOUT_MS, then shows
+   /offline.html instead of a blank screen or a browser error. Pages and data
+   themselves are never cached, so nothing of one user is ever shown to the
+   next person on a shared device; hashed assets are cached by the browser's
+   own HTTP cache (nginx: immutable). */
 
-const VERSION = "treelogy-workspace-rs-v1";
+const VERSION = "treelogy-workspace-rs-v2";
+const SHELL = `${VERSION}-shell`;
+const OFFLINE = "/offline.html";
+// Public, static, user-independent only.
+const PRECACHE = [OFFLINE, "/logo-treelogy.png", "/icons/icon-192.png"];
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
+/**
+ * How long a navigation waits for the network before giving up (as Next: a
+ * hanging fetch never rejects, so without a limit the app spins forever on a
+ * flaky mobile connection).
+ */
+const NAV_TIMEOUT_MS = 8000;
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(SHELL);
+      // One by one: a single failure must not leave the app without a worker.
+      await Promise.all(
+        PRECACHE.map(async (u) => {
+          try {
+            const res = await fetch(new Request(u, { cache: "reload" }));
+            if (res.ok && !res.redirected) await cache.put(u, res);
+          } catch {
+            /* keep the rest */
+          }
+        }),
+      );
+      await self.skipWaiting();
+    })(),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -20,6 +49,40 @@ self.addEventListener("activate", (event) => {
       await self.clients.claim();
     })(),
   );
+});
+
+/** Rejects after `ms`, so a hanging network still ends somewhere. */
+function timeout(ms) {
+  return new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms));
+}
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // The offline page's own files: from the cache when the network is gone.
+  if (PRECACHE.includes(url.pathname)) {
+    event.respondWith(
+      fetch(request).catch(async () => (await caches.match(url.pathname)) || Response.error()),
+    );
+    return;
+  }
+
+  // Page navigations (not /api/: file links opened from a sheet are navigations too).
+  if (request.mode === "navigate" && !url.pathname.startsWith("/api/")) {
+    event.respondWith(
+      (async () => {
+        try {
+          return await Promise.race([fetch(request), timeout(NAV_TIMEOUT_MS)]);
+        } catch {
+          return (await caches.match(OFFLINE)) || Response.error();
+        }
+      })(),
+    );
+  }
+  // Everything else: untouched, straight to the network.
 });
 
 // Let the page trigger an immediate update.

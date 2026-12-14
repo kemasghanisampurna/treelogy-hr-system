@@ -1,6 +1,7 @@
 ---
 import { Logo } from "@/components/layout/Logo";
 import LoginForm from "@/islands/LoginForm";
+import PwaPublic from "@/islands/PwaPublic";
 import Base from "@/layouts/Base.astro";
 ---
 
@@ -13,6 +14,7 @@ import Base from "@/layouts/Base.astro";
         <p class="mt-1 text-sm text-muted">Sistem SDM untuk tim pabrik, kebun &amp; sales 🌿</p>
       </div>
       <LoginForm client:load />
+      <PwaPublic client:idle />
       <p class="mt-6 text-center text-xs text-faint">© 2026 Treelogy · Premium Organic Moringa</p>
     </div>
   </div>
