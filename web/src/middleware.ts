@@ -14,6 +14,8 @@ import type { Me } from "@/lib/types";
 
 /** Pages for visitors who are not signed in. */
 const PUBLIC = new Set(["/login", "/forgot-password"]);
+/** Pages for everyone, signed in or not (the install link HR shares). */
+const OPEN = new Set(["/pasang"]);
 
 /** Applies the Set-Cookie headers the API sent to the cookie header we forward. */
 function mergeCookies(header: string, setCookies: string[]): string {
@@ -87,6 +89,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
 
   const signedIn = Boolean(me?.id);
+  if (OPEN.has(pathname)) return finish(await next());
   if (PUBLIC.has(pathname)) {
     return signedIn ? redirect(safeNext(context.url.searchParams.get("next"))) : finish(await next());
   }

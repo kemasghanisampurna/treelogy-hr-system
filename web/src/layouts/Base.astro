@@ -1,6 +1,7 @@
 ---
 /** HTML document shell shared by every page: meta, PWA icons, fonts and styles. */
 import "@/styles/globals.css";
+import { EARLY_INSTALL_SCRIPT } from "@/lib/pwa-install";
 
 interface Props {
   title?: string;
@@ -27,6 +28,8 @@ const fullTitle = title ? `${title} · Treelogy Workspace` : "Treelogy Workspace
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>{fullTitle}</title>
+    <!-- Before any island: Chrome may offer the install dialog before hydration (lib/pwa-install.ts). -->
+    <script is:inline set:html={EARLY_INSTALL_SCRIPT} />
   </head>
   <body class="font-sans">
     <slot />

@@ -14,6 +14,7 @@ import { Avatar } from "@/components/ui/avatar";
 import ShellControls from "@/islands/ShellControls";
 import ClockSyncIsland from "@/islands/ClockSync";
 import PlatformShell from "@/islands/PlatformShell";
+import InstallMenuItem from "@/islands/InstallMenuItem";
 import { shellDict, type Locale } from "@/lib/i18n";
 import Base from "./Base.astro";
 
@@ -115,6 +116,7 @@ const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
               {dict.viewProfile}
             </a>
             )}
+            <InstallMenuItem client:idle />
             <button
               type="button"
               data-logout

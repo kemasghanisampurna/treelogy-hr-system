@@ -1,0 +1,24 @@
+---
+/** Public "install the app" page (see middleware OPEN): the link to share with employees. */
+import { Logo } from "@/components/layout/Logo";
+import InstallPage from "@/islands/InstallPage";
+import ServiceWorker from "@/islands/ServiceWorker";
+import Base from "@/layouts/Base.astro";
+---
+
+<Base title="Pasang aplikasi">
+  <div class="grain flex min-h-screen items-start justify-center px-4 py-10 sm:items-center">
+    <div class="w-full max-w-md">
+      <div class="mb-6 flex flex-col items-center text-center">
+        <Logo />
+        <h1 class="mt-6 font-display text-2xl font-bold text-ink">Pasang Treelogy Workspace</h1>
+        <p class="mt-1 text-sm text-muted">Absen, cuti dan slip gaji langsung dari layar utama HP.</p>
+      </div>
+      <InstallPage client:load />
+      <p class="mt-6 text-center text-sm">
+        <a href="/login" class="text-muted hover:text-ink">Masuk tanpa memasang</a>
+      </p>
+    </div>
+  </div>
+  <ServiceWorker client:idle />
+</Base>
