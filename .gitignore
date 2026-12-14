@@ -31,3 +31,6 @@ backend/target/
 web/node_modules/
 web/dist/
 web/.astro/
+
+# Rahasia VPS yang diisi tangan (deploy/env.sh) — jangan pernah ikut ke repo
+/deploy/secrets/

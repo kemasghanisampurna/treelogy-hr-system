@@ -19,7 +19,12 @@ Cutover = memindahkan pengguna dan job ke VPS, lalu mematikan Vercel. Kerjakan b
 
 ## B. Rahasia di server (`/etc/treelogy-hris/api.env`, 0600)
 Nama sama persis dengan environment Vercel. Nilainya disalin dari Vercel oleh pengguna.
-Setelah mengisi, jalankan `sudo systemctl restart treelogy-hris-api`.
+Cara termudah, dari laptop:
+1. `deploy/env.sh init` membuat `deploy/secrets/api.env` dan `web.env` (di luar git), berisi link
+   sumber tiap nilai.
+2. Isi nilainya, lalu jalankan `deploy/env.sh push`. Hanya baris yang terisi yang dikirim, lalu
+   kedua layanan di-restart.
+3. `deploy/env.sh check` menampilkan variabel yang sudah dan belum ada di server (nama saja).
 
 | Variabel | Dipakai untuk |
 |---|---|
