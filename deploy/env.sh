@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 # Rahasia VPS: isi di laptop, pasang ke server. Nilai tidak pernah dicetak.
 #
-#   deploy/env.sh init    buat deploy/secrets/{api,web}.env dari templat (deploy/env/*.example)
+#   deploy/env.sh init    buat vps-api.env dan vps-web.env di root project dari templat (deploy/env/*.example)
 #   deploy/env.sh push    kirim yang terisi ke /etc/treelogy-hris/{api,web}.env, lalu restart
 #   deploy/env.sh check   tampilkan variabel mana yang sudah / belum ada di server (nama saja)
 #
-# deploy/secrets/ ada di .gitignore. Baris kosong tidak dikirim, jadi nilai yang sudah
+# Kedua berkas itu ada di .gitignore. Baris kosong tidak dikirim, jadi nilai yang sudah
 # ada di server tidak tertimpa kosong. Pengaturan dasar (DATABASE_URL, JOBS_ENABLED, ...)
 # tidak disentuh: hanya nama di daftar di bawah yang diterima.
 set -euo pipefail
 
 HOST="${DEPLOY_HOST:-treelogy-vps}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SECRETS="$ROOT/deploy/secrets"
 TEMPLATES="$ROOT/deploy/env"
 
 API_KEYS="SUPABASE_SERVICE_ROLE_KEY NEXT_PUBLIC_VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT
@@ -41,14 +40,18 @@ filled() {
   done < "$file"
 }
 
+# Berkas lokal yang diisi untuk satu jenis (api / web).
+local_file() { echo "$ROOT/vps-$1.env"; }
+
 init() {
-  mkdir -p "$SECRETS" && chmod 700 "$SECRETS"
+  local kind file
   for kind in api web; do
-    if [[ -e "$SECRETS/$kind.env" ]]; then
-      echo "$SECRETS/$kind.env sudah ada, tidak ditimpa"
+    file="$(local_file "$kind")"
+    if [[ -e "$file" ]]; then
+      echo "$file sudah ada, tidak ditimpa"
     else
-      install -m 600 "$TEMPLATES/$kind.env.example" "$SECRETS/$kind.env"
-      echo "dibuat: $SECRETS/$kind.env"
+      install -m 600 "$TEMPLATES/$kind.env.example" "$file"
+      echo "dibuat: $file"
     fi
   done
   echo "Isi nilainya, lalu jalankan: deploy/env.sh push"
@@ -57,7 +60,7 @@ init() {
 push() {
   local sent=0 kind tmp
   for kind in api web; do
-    local file="$SECRETS/$kind.env"
+    local file; file="$(local_file "$kind")"
     [[ -f "$file" ]] || { echo "$file belum ada (jalankan: deploy/env.sh init)"; continue; }
     chmod 600 "$file"
     tmp="$(mktemp)"; chmod 600 "$tmp"
