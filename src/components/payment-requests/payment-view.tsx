@@ -431,11 +431,11 @@ export function PaymentView({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span key={filtered.length} className="animate-count-up font-semibold text-ink tabular-nums">
+        <span key={`n${filtered.length}`} className="animate-count-up font-semibold text-ink tabular-nums">
           {filtered.length} {t.count}
         </span>
         <span className="text-line">·</span>
-        <span key={total} className="animate-count-up text-muted tabular-nums">{rupiah(total, { compact: true })}</span>
+        <span key={`t${total}`} className="animate-count-up text-muted tabular-nums">{rupiah(total, { compact: true })}</span>
         {antre.ops > 0 && (
           <>
             <span className="text-line">·</span>
