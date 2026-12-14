@@ -2,7 +2,16 @@
 import node from "@astrojs/node";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
+import { execSync } from "node:child_process";
 import { defineConfig } from "astro/config";
+
+// Build marker shown in diagnostics (the Vercel build used to set it).
+let COMMIT = "";
+try {
+  COMMIT = execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+} catch {
+  /* not a git checkout */
+}
 
 // Where the Rust API listens. In production nginx sends /api straight to it;
 // this proxy only serves `astro dev`.
@@ -19,6 +28,7 @@ export default defineConfig({
   devToolbar: { enabled: false },
   vite: {
     plugins: [tailwindcss()],
+    define: { "process.env.NEXT_PUBLIC_COMMIT": COMMIT ? JSON.stringify(COMMIT) : "undefined" },
     server: { proxy: { "/api": { target: BACKEND, changeOrigin: false } } },
   },
 });

@@ -8,7 +8,7 @@ Status per 14 Des 2026 (commit 32b653b, branch `rewrite/astro-rust`):
 - **Job:** job terjadwal di VPS masih **mati** (`JOBS_ENABLED=false`), jadi Vercel dan pg_cron yang
   menjalankannya.
 
-Cutover = memindahkan pengguna dan job ke VPS, lalu mematikan Vercel. Kerjakan berurutan.
+Cutover = memindahkan pengguna dan job ke VPS, lalu menghapus Vercel sepenuhnya. Kerjakan berurutan.
 
 ## A. Uji penerimaan (sebelum cutover, oleh pengguna)
 - [ ] Login di VPS dengan akun HR dan akun karyawan biasa.
@@ -29,12 +29,12 @@ Cara termudah, dari laptop:
 | Variabel | Dipakai untuk |
 |---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi (juga pengaman kode lupa sandi), bersih-bersih storage, hapus foto surat lama, berkas singgah receipt, lampiran pembayaran |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push (kunci **sama** dengan Vercel agar langganan lama tetap berlaku) |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push. Kunci baru dari `deploy/env.sh keys` (domain berubah, jadi langganan lama tidak terbawa) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail lupa sandi, pengingat kontrak, ucapan libur |
 | `STORE_NAME`, `ADMIN_API_KEY` | Shopify: receipt sales |
 | `CLIENT_ID_QONTAK`, `CLIENT_SECRET_QONTAK` | WA blast |
 | `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
-| `FILE_LINK_SECRET` | tautan lampiran pembayaran tanpa login (**sama** dengan Vercel agar tautan lama tetap berlaku) |
+| `FILE_LINK_SECRET` | tautan lampiran pembayaran tanpa login. Dibuat oleh `deploy/env.sh keys`; jangan diganti setelah dipakai |
 
 Tidak dipakai di VPS: `OTP_SECRET`, `APP_ORIGIN`, `OMNICHANNEL_API_URL` (tidak ada di Vercel; nilai
 bawaannya dipakai), `CRON_SECRET` (job berjalan di dalam API; pg_cron memakai `cron_secrets`).
@@ -42,29 +42,58 @@ bawaannya dipakai), `CRON_SECRET` (job berjalan di dalam API; pg_cron memakai `c
 Di `/etc/treelogy-hris/web.env`: `GOOGLE_MAP_API_KEY` dan `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Setelah
 mengisi, jalankan `sudo systemctl restart treelogy-hris-web`.
 
-## C. Hari cutover (berurutan, ±15 menit)
-1. [ ] Terapkan migrasi `supabase/migrations/0107z_schema_push_outbox.sql`. Isinya tabel
-       `push_outbox` plus trigger di `notifications`; baris yang ditulis Next dilewati.
-2. [ ] Matikan job pg_cron yang memanggil Vercel:
+## C. Lepas total dari Vercel
+Target: https://hris.treelogy-services.my.id berdiri sendiri. Project Vercel dihapus di akhir.
+Aplikasi VPS sendiri tidak memanggil Vercel. Yang masih bergantung ke Vercel (dicek 14 Des 2026):
+- **pg_cron 1/3/4** (clock-reminders, holiday-greetings, wa-blast-worker) memanggil
+  `treelogy-hr-system.vercel.app`.
+- **Crons di `vercel.json`** (cleanup-storage, contract-reminders) berjalan di Vercel.
+- **28 langganan push** di `push_subscriptions` dibuat di domain Vercel dengan kunci VAPID lama.
+- **Mesin luar ingest ulasan Tokopedia** memanggil Vercel. Fitur ini tidak ada di VPS, jadi
+  hentikan mesinnya.
+- **Tautan lampiran di file Excel lama** mengarah ke domain Vercel dan ikut mati. Ekspor ulang
+  dari VPS bila masih dibutuhkan.
+- **Alamat yang dihafal pengguna / PWA terpasang:** `treelogy-hr-system.vercel.app` (tidak ada
+  domain kustom).
+
+### C1. Sebelum hari H
+1. [ ] Isi `vps-api.env` dan `vps-web.env`:
+       - `deploy/env.sh keys` membuat kunci VAPID baru dan `FILE_LINK_SECRET`.
+       - `SUPABASE_SERVICE_ROLE_KEY` diambil dari Supabase.
+       - `OMNICHANNEL_TRACKING_SECRET` **diambil dari Vercel sebelum project dihapus**, atau dari
+         server omnichannel.
+2. [ ] `deploy/env.sh push`, lalu **catat waktunya** (batas pembersihan push di C2), dan
+       `deploy/env.sh check`.
+3. [ ] Uji penerimaan (bagian A), termasuk push, e-mail lupa sandi, dan WA blast di VPS.
+
+### C2. Hari H (berurutan, ±15 menit)
+1. [ ] Terapkan migrasi `supabase/migrations/0107z_schema_push_outbox.sql`.
+2. [ ] Hentikan job pg_cron yang memanggil Vercel:
        ```sql
-       select cron.alter_job(1, active := false); -- clock-reminders  (*/5 * * * *)
-       select cron.alter_job(3, active := false); -- holiday-greetings (0 23 * * *)
-       select cron.alter_job(4, active := false); -- wa-blast-worker  (* * * * *)
+       select cron.unschedule(1); -- clock-reminders
+       select cron.unschedule(3); -- holiday-greetings
+       select cron.unschedule(4); -- wa-blast-worker
        ```
-3. [ ] Hapus `crons` dari `vercel.json` di `main` (cleanup-storage, contract-reminders), atau
-       matikan project Vercel. Langkah ini men-deploy main, jadi lakukan sengaja.
-4. [ ] Di `/etc/treelogy-hris/api.env`, set `JOBS_ENABLED=true`, restart API, lalu periksa log
-       `journalctl -u treelogy-hris-api -f`: job harus terjadwal tanpa error.
-5. [ ] Arahkan pengguna ke domain VPS. Pilih salah satu:
-       (a) bagikan URL baru dan pasang redirect dari Vercel, atau
-       (b) pindahkan domain lama ke VPS (DNS + `certbot`).
-       Untuk PWA yang sudah terpasang, pengguna perlu memasang ulang dari domain baru.
-6. [ ] Pantau 1–2 hari: log API/web, notifikasi lonceng/push, absensi masuk, dan WA blast terkirim.
+3. [ ] Di `/etc/treelogy-hris/api.env` set `JOBS_ENABLED=true`, restart API, lalu pantau
+       `journalctl -u treelogy-hris-api -f`.
+4. [ ] Hapus langganan push lama dari domain Vercel:
+       ```sql
+       delete from public.push_subscriptions where created_at < '<waktu dari C1 langkah 2>';
+       ```
+5. [ ] Umumkan alamat baru. Karyawan membuka https://hris.treelogy-services.my.id, login, menekan
+       "aktifkan notifikasi" sekali, dan memasang ulang aplikasi (PWA) dari alamat baru.
+6. [ ] Di Vercel, **Pause** project (Settings → General) agar versi lama tidak bisa dipakai lagi.
+
+### C3. Setelah 1–2 minggu stabil
+1. [ ] Hapus project Vercel. Ini juga memutus deploy otomatis dari GitHub `main`.
+2. [ ] Opsional: gabungkan branch `rewrite/astro-rust` ke `main`, karena kode Next tidak dipakai lagi.
 
 ## D. Rollback
-- **Job:** set `JOBS_ENABLED=false`, lalu aktifkan lagi pg_cron 1/3/4 (`active := true`) dan crons
-  Vercel.
-- **Pengguna:** kembalikan URL/DNS ke Vercel. Datanya sama, jadi tidak ada migrasi balik.
+- **Sebelum project Vercel dihapus:**
+  - Unpause project.
+  - Set `JOBS_ENABLED=false`.
+  - Jadwalkan ulang pg_cron 1/3/4 dengan perintah yang sama seperti di migrasi 0087/0088.
+  - Datanya sama, jadi tidak ada migrasi balik.
 - **Binary API:** `deploy.sh` menyimpan `.prev` (lihat output health di akhir deploy).
 
 ## E. Celah paritas

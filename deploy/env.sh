@@ -2,6 +2,7 @@
 # Rahasia VPS: isi di laptop, pasang ke server. Nilai tidak pernah dicetak.
 #
 #   deploy/env.sh init    buat vps-api.env dan vps-web.env di root project dari templat (deploy/env/*.example)
+#   deploy/env.sh keys    isi kunci yang dibuat sendiri (VAPID, FILE_LINK_SECRET) bila masih kosong
 #   deploy/env.sh push    kirim yang terisi ke /etc/treelogy-hris/{api,web}.env, lalu restart
 #   deploy/env.sh check   tampilkan variabel mana yang sudah / belum ada di server (nama saja)
 #
@@ -55,6 +56,40 @@ init() {
     fi
   done
   echo "Isi nilainya, lalu jalankan: deploy/env.sh push"
+}
+
+# Kunci yang dibuat sendiri, bukan dari layanan luar: pasangan VAPID (push) dan
+# FILE_LINK_SECRET. Hanya baris yang masih kosong yang diisi; nilai tidak dicetak.
+keys() {
+  local api web; api="$(local_file api)"; web="$(local_file web)"
+  [[ -f "$api" && -f "$web" ]] || { echo "jalankan dulu: deploy/env.sh init"; exit 1; }
+  API="$api" WEB="$web" node - <<'JS'
+const fs = require("fs"), crypto = require("crypto");
+const { API, WEB } = process.env;
+const read = (f) => fs.readFileSync(f, "utf8");
+const value = (s, k) => (s.match(new RegExp(`^${k}=(.*)$`, "m")) || [])[1];
+function fill(file, vals) {
+  let s = read(file); const out = [];
+  for (const [k, v] of Object.entries(vals)) {
+    const cur = value(s, k);
+    if (cur === undefined) { out.push(`${k}: baris tidak ada`); continue; }
+    if (cur !== "") { out.push(`${k}: sudah terisi`); continue; }
+    s = s.replace(new RegExp(`^${k}=$`, "m"), `${k}=${v}`); out.push(`${k}: diisi`);
+  }
+  fs.writeFileSync(file, s, { mode: 0o600 });
+  console.log(`${file.split("/").pop()}: ${out.join(" | ")}`);
+}
+const a = read(API), w = read(WEB);
+if (value(a, "NEXT_PUBLIC_VAPID_PUBLIC_KEY") === "" && value(a, "VAPID_PRIVATE_KEY") === "" && value(w, "NEXT_PUBLIC_VAPID_PUBLIC_KEY") === "") {
+  const ecdh = crypto.createECDH("prime256v1"); ecdh.generateKeys();
+  const pub = ecdh.getPublicKey().toString("base64url");
+  fill(API, { NEXT_PUBLIC_VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: ecdh.getPrivateKey().toString("base64url") });
+  fill(WEB, { NEXT_PUBLIC_VAPID_PUBLIC_KEY: pub });
+} else {
+  console.log("VAPID: sudah (sebagian) terisi, dibiarkan; kunci publik di kedua berkas harus sama");
+}
+fill(API, { VAPID_SUBJECT: "mailto:hr@treelogy.com", FILE_LINK_SECRET: crypto.randomBytes(32).toString("hex") });
+JS
 }
 
 push() {
@@ -124,7 +159,8 @@ check() {
 
 case "${1:-}" in
   init) init ;;
+  keys) keys ;;
   push) push ;;
   check) check ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

@@ -1,7 +1,7 @@
 {
   "name": "Treelogy Workspace",
   "short_name": "Treelogy",
-  "description": "Ruang kerja internal Treelogy: absensi, payroll, perjalanan dinas, pembayaran, inventaris, surat, dan review marketplace.",
+  "description": "Ruang kerja internal Treelogy: absensi, payroll, perjalanan dinas, pembayaran, inventaris, dan surat.",
   "id": "/dashboard",
   "start_url": "/dashboard",
   "scope": "/",
