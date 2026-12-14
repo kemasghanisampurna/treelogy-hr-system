@@ -19,16 +19,25 @@
 //! lock would land on a random server connection.
 
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use std::collections::HashMap;
+
+use axum::{
+    Router,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
+    routing::get,
+};
 use serde_json::{Value, json};
 
-use crate::state::AppState;
+use crate::{
+    compat::{error, reply},
+    state::AppState,
+};
 
 use super::{
     holiday_copy::{days_from_civil, holiday_copy, holiday_html, holiday_text},
@@ -210,31 +219,107 @@ pub(super) fn parse_iso(text: &str) -> Option<i64> {
 
 // ---- Scheduler ------------------------------------------------------------------------
 
-/// A job that may not overlap itself.
-#[derive(Clone, Default)]
-struct Gate(Arc<AtomicBool>);
+/// A job that may not overlap itself in this process: the scheduler, the
+/// `/api/cron/*` addresses and the "send now" kick share one flag per job.
+#[derive(Clone, Copy)]
+struct Gate(&'static AtomicBool);
+
+/// Held while a job runs; lets the next run in when dropped (also on a panic).
+struct Pass(&'static AtomicBool);
+
+impl Drop for Pass {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
 
 impl Gate {
+    /// Enters the gate unless the job is already running.
+    ///
+    /// # Returns
+    ///
+    /// The pass to hold while running, or `None` when busy.
+    fn enter(self) -> Option<Pass> {
+        (!self.0.swap(true, Ordering::AcqRel)).then_some(Pass(self.0))
+    }
+
     /// Runs `work` in the background unless the previous run is still going.
     ///
     /// # Arguments
     ///
     /// * `name` - Job name, for the log.
     /// * `work` - The job.
-    fn spawn<F>(&self, name: &'static str, work: F)
+    fn spawn<F>(self, name: &'static str, work: F)
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        if self.0.swap(true, Ordering::AcqRel) {
+        let Some(pass) = self.enter() else {
             tracing::info!(job = name, "previous run still going; skipped");
             return;
-        }
-        let gate = self.0.clone();
+        };
         tokio::spawn(async move {
             work.await;
-            gate.store(false, Ordering::Release);
+            drop(pass);
         });
     }
+}
+
+/// Running flag of the `WhatsApp` queue worker.
+static WA_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Running flag of clock-reminders.
+static CLOCK_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Running flag of contract-reminders.
+static CONTRACT_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Running flag of cleanup-storage.
+static CLEANUP_RUNNING: AtomicBool = AtomicBool::new(false);
+/// Running flag of holiday-greetings.
+static HOLIDAY_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Gate of the `WhatsApp` queue worker.
+const WA_GATE: Gate = Gate(&WA_RUNNING);
+/// Gate of clock-reminders.
+const CLOCK_GATE: Gate = Gate(&CLOCK_RUNNING);
+/// Gate of contract-reminders.
+const CONTRACT_GATE: Gate = Gate(&CONTRACT_RUNNING);
+/// Gate of cleanup-storage.
+const CLEANUP_GATE: Gate = Gate(&CLEANUP_RUNNING);
+/// Gate of holiday-greetings.
+const HOLIDAY_GATE: Gate = Gate(&HOLIDAY_RUNNING);
+
+/// One run of the `WhatsApp` queue worker, logged when it did something.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+///
+/// # Returns
+///
+/// The worker's summary.
+async fn wa_drain(state: &AppState) -> Value {
+    let result = wa::run_drain(state, 50_000).await;
+    if result.get("sent").and_then(Value::as_u64).unwrap_or(0) > 0 || result.get("error").is_some() {
+        tracing::info!(job = "wa-blast-worker", %result);
+    }
+    result
+}
+
+/// Starts draining the `WhatsApp` queue now, in the background (the Next.js
+/// send and retry routes did `after(() => runDrain(50_000))`). Skipped while a
+/// drain is running here, and without Qontak credentials: a drain without them
+/// would stop the campaign as "access lost". The database lease keeps this
+/// from overlapping a worker of the Next.js app.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+pub(super) fn kick_wa(state: &AppState) {
+    if mail::env("CLIENT_ID_QONTAK").is_none() || mail::env("CLIENT_SECRET_QONTAK").is_none() {
+        return;
+    }
+    let s = state.clone();
+    WA_GATE.spawn("wa-blast-worker", async move {
+        wa_drain(&s).await;
+    });
 }
 
 /// Runs the scheduler forever: wakes at every minute and starts the jobs due.
@@ -244,13 +329,6 @@ impl Gate {
 /// * `state` - Shared application state.
 pub(super) async fn run_scheduler(state: AppState) {
     tracing::info!("scheduled jobs enabled");
-    let (wa_gate, clock_gate, contract_gate, cleanup_gate, holiday_gate) = (
-        Gate::default(),
-        Gate::default(),
-        Gate::default(),
-        Gate::default(),
-        Gate::default(),
-    );
     loop {
         // Sleep to the start of the next minute.
         let wait = 60_000 - now_ms().rem_euclid(60_000);
@@ -258,34 +336,31 @@ pub(super) async fn run_scheduler(state: AppState) {
         let (_, _, _, hour, minute, _, _, _) = parts(now_ms());
 
         let s = state.clone();
-        wa_gate.spawn("wa-blast-worker", async move {
-            let result = wa::run_drain(&s, 50_000).await;
-            if result.get("sent").and_then(Value::as_u64).unwrap_or(0) > 0 || result.get("error").is_some() {
-                tracing::info!(job = "wa-blast-worker", %result);
-            }
+        WA_GATE.spawn("wa-blast-worker", async move {
+            wa_drain(&s).await;
         });
         if minute % 5 == 0 {
             let s = state.clone();
-            clock_gate.spawn("clock-reminders", async move {
+            CLOCK_GATE.spawn("clock-reminders", async move {
                 log("clock-reminders", clock_reminders(&s).await);
             });
         }
         if hour == 1 && minute == 0 {
             let s = state.clone();
-            contract_gate.spawn("contract-reminders", async move {
+            CONTRACT_GATE.spawn("contract-reminders", async move {
                 log("contract-reminders", contract_reminders(&s).await);
             });
         }
         if hour == 19 && minute == 0 {
             let s = state.clone();
-            cleanup_gate.spawn("cleanup-storage", async move {
+            CLEANUP_GATE.spawn("cleanup-storage", async move {
                 log("cleanup-storage", cleanup_storage(&s).await);
             });
         }
         if hour == 23 && minute == 0 {
             let s = state.clone();
-            holiday_gate.spawn("holiday-greetings", async move {
-                log("holiday-greetings", holiday_greetings(&s).await);
+            HOLIDAY_GATE.spawn("holiday-greetings", async move {
+                log("holiday-greetings", holiday_greetings(&s, None, false).await);
             });
         }
     }
@@ -602,16 +677,19 @@ async fn cleanup_storage(state: &AppState) -> Result<Value, String> {
 /// # Arguments
 ///
 /// * `state` - Shared application state.
+/// * `date` - `?date=YYYY-MM-DD`: test another day (default tomorrow, WITA).
+/// * `dry` - `?dry=1`: list recipients and subject, send and log nothing.
 ///
 /// # Returns
 ///
-/// `{ ok, target, holidays, summary }`.
+/// `{ ok, target, dry, holidays, summary }`.
 ///
 /// # Errors
 ///
 /// `not_configured` without SMTP when there is a holiday; database errors.
-async fn holiday_greetings(state: &AppState) -> Result<Value, String> {
-    let run = call(state, "select hris.job_holiday_targets($1)::text", &json!({})).await?;
+async fn holiday_greetings(state: &AppState, date: Option<&str>, dry: bool) -> Result<Value, String> {
+    let args = date.map_or_else(|| json!({}), |d| json!({ "date": d }));
+    let run = call(state, "select hris.job_holiday_targets($1)::text", &args).await?;
     let holidays = run
         .get("holidays")
         .and_then(Value::as_array)
@@ -621,7 +699,7 @@ async fn holiday_greetings(state: &AppState) -> Result<Value, String> {
     if holidays.is_empty() {
         return Ok(json!({ "ok": true, "target": target, "holidays": 0, "sent": 0 }));
     }
-    if !mail::configured() {
+    if !dry && !mail::configured() {
         return Err("not_configured: SMTP belum diisi".to_owned());
     }
     let mut summary = Vec::new();
@@ -633,6 +711,25 @@ async fn holiday_greetings(state: &AppState) -> Result<Value, String> {
             &text("type"),
             h.get("religion").and_then(Value::as_str),
         );
+        if dry {
+            let to: Vec<String> = h
+                .get("targets")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .map(|e| {
+                            let f = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or_default();
+                            format!("{} <{}>", f("name"), f("email"))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            summary.push(json!({
+                "holiday": text("name"), "audience": h.get("audience"), "sent": 0, "skipped": h.get("skipped"),
+                "failed": [], "preview": { "subject": copy.subject, "to": to },
+            }));
+            continue;
+        }
         let (mut sent, mut failed) = (0_u32, Vec::new());
         for emp in h.get("targets").and_then(Value::as_array).cloned().unwrap_or_default() {
             let field = |k: &str| emp.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -666,7 +763,166 @@ async fn holiday_greetings(state: &AppState) -> Result<Value, String> {
             "holiday": text("name"), "audience": h.get("audience"), "sent": sent, "skipped": h.get("skipped"), "failed": failed,
         }));
     }
-    Ok(json!({ "ok": true, "target": target, "dry": false, "holidays": holidays.len(), "summary": summary }))
+    Ok(json!({ "ok": true, "target": target, "dry": dry, "holidays": holidays.len(), "summary": summary }))
+}
+
+// ---- /api/cron/* --------------------------------------------------------------------------------
+
+/// The scheduled jobs at their Next.js addresses, so `pg_cron` or a person can
+/// start one by hand (with `JOBS_ENABLED=false` too, as on Vercel).
+///
+/// # Returns
+///
+/// The router.
+pub(super) fn routes() -> Router<AppState> {
+    Router::new().route("/api/cron/{job}", get(cron_route).post(cron_route))
+}
+
+/// Whether the request carries the job's secret: `Bearer $CRON_SECRET`, or
+/// for the jobs `pg_cron` starts, the token stored in `cron_secrets`.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+/// * `headers` - Request headers.
+/// * `stored` - The `cron_secrets` name accepted too, if any.
+///
+/// # Returns
+///
+/// `true` when authorized.
+async fn cron_authorized(state: &AppState, headers: &HeaderMap, stored: Option<&str>) -> bool {
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let Some(token) = auth.strip_prefix("Bearer ").filter(|t| !t.is_empty()) else {
+        return false;
+    };
+    if mail::env("CRON_SECRET").is_some_and(|secret| same(secret.as_bytes(), token.as_bytes())) {
+        return true;
+    }
+    let Some(name) = stored else { return false };
+    call(
+        state,
+        "select hris.job_cron_check($1)::text",
+        &json!({ "name": name, "token": token }),
+    )
+    .await
+    .is_ok_and(|r| r.get("ok") == Some(&Value::Bool(true)))
+}
+
+/// Compares two secrets in time independent of where they differ.
+///
+/// # Arguments
+///
+/// * `a` - One.
+/// * `b` - The other.
+///
+/// # Returns
+///
+/// Whether they are equal.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0_u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Answers a job's outcome as the Next.js route did.
+///
+/// # Arguments
+///
+/// * `result` - The summary, or `"code: detail"` / a database error.
+///
+/// # Returns
+///
+/// 200 with the summary; 503 for `unavailable` / `not_configured`; else 500.
+fn cron_reply(result: Result<Value, String>) -> Response {
+    match result {
+        Ok(summary) => reply(StatusCode::OK, summary),
+        Err(failure) => {
+            let (code, detail) = failure.split_once(": ").unwrap_or((failure.as_str(), ""));
+            let code = code.split_whitespace().next().unwrap_or_default();
+            let (status, code) = match code {
+                "unavailable" | "not_configured" => (StatusCode::SERVICE_UNAVAILABLE, code),
+                "list_failed" | "remove_failed" => (StatusCode::INTERNAL_SERVER_ERROR, code),
+                _ => (StatusCode::INTERNAL_SERVER_ERROR, "job_failed"),
+            };
+            let detail = if detail.is_empty() { failure.as_str() } else { detail };
+            reply(status, json!({ "error": code, "detail": detail }))
+        }
+    }
+}
+
+/// `GET|POST /api/cron/{job}`: runs one scheduled job now and answers its summary.
+///
+/// `clock-reminders`, `holiday-greetings` and `wa-blast-worker` also accept
+/// their `cron_secrets` token (what `pg_cron` sends); `cleanup-storage` and
+/// `contract-reminders` only `CRON_SECRET`. `holiday-greetings` takes
+/// `?dry=1` and `?date=YYYY-MM-DD`. A job already running here answers
+/// `{ ok, busy }` instead of starting twice.
+///
+/// # Arguments
+///
+/// * `state` - Shared application state.
+/// * `job` - Job name.
+/// * `query` - Query parameters.
+/// * `headers` - Request headers.
+///
+/// # Returns
+///
+/// The job's summary, 401 `unauthorized` or 404 `not_found`.
+async fn cron_route(
+    State(state): State<AppState>,
+    Path(job): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let (gate, stored) = match job.as_str() {
+        "wa-blast-worker" => (WA_GATE, Some("wa-blast-worker")),
+        "clock-reminders" => (CLOCK_GATE, Some("clock-reminders")),
+        "holiday-greetings" => (HOLIDAY_GATE, Some("holiday-greetings")),
+        "contract-reminders" => (CONTRACT_GATE, None),
+        "cleanup-storage" => (CLEANUP_GATE, None),
+        _ => return error(StatusCode::NOT_FOUND, "not_found"),
+    };
+    if !cron_authorized(&state, &headers, stored).await {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let Some(pass) = gate.enter() else {
+        return reply(StatusCode::OK, json!({ "ok": true, "busy": true }));
+    };
+    let result = match job.as_str() {
+        "wa-blast-worker" => Ok(wa_drain(&state).await),
+        "clock-reminders" => clock_reminders(&state).await,
+        "contract-reminders" => contract_reminders(&state).await,
+        "cleanup-storage" => cleanup_storage(&state).await,
+        _ => {
+            let date = query.get("date").map(String::as_str).filter(|d| valid_date(d));
+            let dry = query.get("dry").map(String::as_str) == Some("1");
+            holiday_greetings(&state, date, dry).await
+        }
+    };
+    drop(pass);
+    cron_reply(result)
+}
+
+/// Whether `s` has the `YYYY-MM-DD` shape (`/^\d{4}-\d{2}-\d{2}$/`).
+///
+/// # Arguments
+///
+/// * `s` - Candidate.
+///
+/// # Returns
+///
+/// `true` for the shape.
+fn valid_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
 }
 
 #[cfg(test)]
@@ -694,5 +950,40 @@ mod tests {
     fn messages() {
         let (title, _) = pick(&CLOCK_IN);
         assert!(CLOCK_IN.iter().any(|(t, _)| *t == title));
+    }
+
+    /// Secrets compare by content and length.
+    #[test]
+    fn secret_compare() {
+        assert!(same(b"abc", b"abc"));
+        assert!(!same(b"abc", b"abd"));
+        assert!(!same(b"abc", b"abcd"));
+    }
+
+    /// Only the `YYYY-MM-DD` shape overrides the holiday date.
+    #[test]
+    fn date_shape() {
+        assert!(valid_date("2026-12-25"));
+        assert!(!valid_date("2026-1-25"));
+        assert!(!valid_date("2026/12/25"));
+        assert!(!valid_date("tomorrow"));
+    }
+
+    /// Job failures keep the Next.js codes and statuses.
+    #[test]
+    fn cron_errors() {
+        assert_eq!(
+            cron_reply(Err("unavailable".into())).status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            cron_reply(Err("not_configured: SMTP belum diisi".into())).status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            cron_reply(Err("remove_failed after 3: 500".into())).status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(cron_reply(Ok(json!({ "ok": true }))).status(), StatusCode::OK);
     }
 }

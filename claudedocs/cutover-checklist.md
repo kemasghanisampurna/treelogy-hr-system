@@ -21,7 +21,7 @@ Setelah mengisi, jalankan `sudo systemctl restart treelogy-hris-api`.
 
 | Variabel | Dipakai untuk |
 |---|---|
-| `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi, bersih-bersih storage |
+| `SUPABASE_SERVICE_ROLE_KEY` | buat akun karyawan, reset sandi, bersih-bersih storage, hapus foto surat lama, berkas singgah receipt |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | web push (kunci **sama** dengan Vercel agar langganan lama tetap berlaku) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | e-mail kode lupa sandi |
 | `OTP_SECRET` | hash kode lupa sandi (sama dengan Vercel) |
@@ -29,6 +29,7 @@ Setelah mengisi, jalankan `sudo systemctl restart treelogy-hris-api`.
 | `TOKOPEDIA_INGEST_SECRET` (+ opsional `TOKOPEDIA_MIN_INTERVAL_HOURS`) | ingest ulasan dari mesin luar |
 | `CLIENT_ID_QONTAK`, `CLIENT_SECRET_QONTAK` | WA blast |
 | `OMNICHANNEL_API_URL`, `OMNICHANNEL_TRACKING_SECRET` | pelacakan omnichannel |
+| `CRON_SECRET` | memanggil `/api/cron/*` dengan tangan (`Authorization: Bearer …`) |
 | `APP_ORIGIN` (opsional) | tautan di e-mail/push |
 
 Di `/etc/treelogy-hris/web.env`: `GOOGLE_MAP_API_KEY` dan `NEXT_PUBLIC_VAPID_PUBLIC_KEY`. Setelah
@@ -59,13 +60,22 @@ mengisi, jalankan `sudo systemctl restart treelogy-hris-web`.
 - **Pengguna:** kembalikan URL/DNS ke Vercel. Datanya sama, jadi tidak ada migrasi balik.
 - **Binary API:** `deploy.sh` menyimpan `.prev` (lihat output health di akhir deploy).
 
-## E. Celah paritas yang diketahui (diterima atau ditunda)
-- **Ekstraksi PDF di server** (`/api/receipt-sales/extract`) selalu 422. Ini hanya jalur cadangan;
-  jalur utama membaca PDF di browser. Butuh crate PDF bila jalur cadangan diperlukan.
-- **Foto surat lama** yang diganti tidak dihapus dari storage. Butuh policy delete atau service key.
+## E. Celah paritas
+Ditutup 14 Des 2026:
+- **Ekstraksi PDF di server** (`/api/receipt-sales/extract`): Rust meneruskan PDF ke
+  `/internal/pdf-text` di layanan web (Node), yang menjalankan kode Next yang sama (pdf.js +
+  `lib/receipt`). nginx menjawab 404 untuk `/internal/`.
+- **Foto surat lama** yang diganti dihapus dengan service key, seperti Next.
+- **URL `/api/cron/{job}`** tersedia (GET/POST), dengan otorisasi yang sama seperti Next:
+  `CRON_SECRET`, atau token `cron_secrets` untuk clock-reminders, holiday-greetings dan
+  wa-blast-worker (migrasi `0108_hris_cron`). `holiday-greetings?dry=1&date=YYYY-MM-DD` bisa dipakai
+  untuk uji. Saat cutover, pg_cron 1/3/4 boleh diarahkan ke URL VPS sebagai ganti dimatikan, asalkan
+  `JOBS_ENABLED` tetap `false`; job yang sedang berjalan tidak dimulai dua kali.
+- **Kirim/ulang WA blast** langsung menguras antrean, seperti `after(() => runDrain())` di Next.
+  Ini hanya berjalan bila kredensial Qontak terisi. Lease database mencegah tabrakan dengan worker
+  Next.
+
+Masih terbuka:
 - **Detail slip gaji:** pemegang `employees.manage` tanpa hak gaji bisa membuka slip orang lain.
   Perilaku ini sama dengan Next; perbaiki di kedua aplikasi.
-- **Tidak ada URL `/api/cron/*`.** Job berjalan di dalam proses API, jadi uji manual holiday
-  greetings (`?dry=1`) tidak tersedia.
-- **Kirim/ulang WA blast** baru diproses pada tik worker berikutnya (≤1 menit), tidak langsung.
 - **B2** (tenggat persetujuan + eskalasi) belum dibangun, menunggu jawaban HR.

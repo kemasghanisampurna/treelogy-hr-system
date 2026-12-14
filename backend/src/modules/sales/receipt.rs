@@ -23,7 +23,7 @@ use std::{
 
 use axum::{
     Extension, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::Response,
     routing::post,
@@ -2816,24 +2816,27 @@ async fn take_staged(state: &AppState, path: &str) -> Result<Bytes, Response> {
 /// `POST /api/receipt-sales/extract?start=`: the server-side PDF text fallback.
 ///
 /// The file arrives as the body, or as `{ path }` in the caller's folder of the
-/// temporary bucket (taken out and deleted here). Reading PDF text needs a PDF
-/// crate this API does not have yet, so a readable request is answered
-/// `pdf_unreadable` with that reason; the browser then reports it as for any
-/// unreadable file.
+/// temporary bucket (taken out and deleted here). The text is read by the web
+/// server on this machine (`/internal/pdf-text`), which runs the Next.js
+/// route's own code (pdf.js and `lib/receipt`), so both apps read a label
+/// identically. Its answer is passed through as it is.
 ///
 /// # Arguments
 ///
 /// * `state` - Shared application state.
 /// * `caller` - The caller (`receipt.view`).
+/// * `query` - `?start=`: page number of the file's first page.
 /// * `headers` - Request headers (the content type decides the variant).
 /// * `body` - The PDF, or `{ path }`.
 ///
 /// # Returns
 ///
-/// An error code (see above).
+/// `{ pages, textPages, rows, awbs }`, or an error code (`pdf_unreadable`,
+/// `needs_ocr`, `unavailable`, ...).
 async fn extract_route(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
+    Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -2867,14 +2870,51 @@ async fn extract_route(
         }
         body
     };
-    drop(pdf);
-    reply(
-        StatusCode::UNPROCESSABLE_ENTITY,
-        json!({
-            "error": "pdf_unreadable",
-            "detail": "Pembaca PDF di server belum tersedia (butuh crate lopdf/pdf-extract).",
-        }),
-    )
+    let start = query
+        .get("start")
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .filter(|n| *n != 0)
+        .unwrap_or(1);
+    read_pdf_text(pdf, start).await
+}
+
+/// Sends a PDF to the web server's text reader and passes its answer on.
+///
+/// # Arguments
+///
+/// * `pdf` - The file.
+/// * `start` - Page number of its first page.
+///
+/// # Returns
+///
+/// The reader's answer and status, or 503 `unavailable` when it cannot be reached.
+async fn read_pdf_text(pdf: Bytes, start: i64) -> Response {
+    let base = env("HRIS_WEB_URL").unwrap_or_else(|| "http://127.0.0.1:3460".to_owned());
+    let answered = http()
+        .post(format!(
+            "{}/internal/pdf-text?start={start}",
+            base.trim_end_matches('/')
+        ))
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .timeout(Duration::from_secs(280))
+        .body(pdf)
+        .send()
+        .await;
+    let response = match answered {
+        Ok(response) => response,
+        Err(failure) => {
+            tracing::error!(%failure, "[receipt/extract] PDF reader unreachable");
+            return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable");
+        }
+    };
+    let status = StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    match response.json::<Value>().await {
+        Ok(body) if status != StatusCode::NOT_FOUND => reply(status, body),
+        _ => {
+            tracing::error!(%status, "[receipt/extract] PDF reader gave no usable answer");
+            error(StatusCode::SERVICE_UNAVAILABLE, "unavailable")
+        }
+    }
 }
 
 #[cfg(test)]

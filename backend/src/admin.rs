@@ -1,7 +1,8 @@
 //! Supabase Auth Admin API, with the service-role key.
 //!
 //! Only for what row level security cannot express: creating an account,
-//! setting someone else's password or e-mail, deleting an account. Callers
+//! setting someone else's password or e-mail, deleting an account, and
+//! removing a storage object users have no delete right on. Callers
 //! check the person's permission first (in SQL, as that person) and only then
 //! use this. The key comes from `SUPABASE_SERVICE_ROLE_KEY` in
 //! `/etc/treelogy-hris/api.env`; without it every call answers
@@ -21,6 +22,9 @@ pub struct Admin {
 
     /// `<project>/auth/v1/admin`.
     base: String,
+
+    /// `<project>/storage/v1/object`.
+    storage: String,
 
     /// The service-role key, when configured.
     key: Option<String>,
@@ -47,6 +51,7 @@ impl Admin {
                 .timeout(Duration::from_secs(15))
                 .build()?,
             base: format!("{}/auth/v1/admin", config.supabase_url),
+            storage: format!("{}/storage/v1/object", config.supabase_url),
             key: config.service_role_key.clone(),
         })
     }
@@ -111,5 +116,39 @@ impl Admin {
         }
         tracing::error!(%status, "auth admin failed");
         Err(AppError::AuthUpstream)
+    }
+
+    /// Removes storage objects with the service role (the Next.js app's
+    /// `admin.storage.from(bucket).remove(paths)`).
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - Bucket id.
+    /// * `paths` - Object paths inside it.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::AdminUnavailable`] without a key; [`AppError::AuthUpstream`]
+    /// when storage does not answer or refuses.
+    pub async fn remove_objects(&self, bucket: &str, paths: &[String]) -> Result<(), AppError> {
+        let key = self.key.as_deref().ok_or(AppError::AdminUnavailable)?;
+        let response = self
+            .http
+            .delete(format!("{}/{bucket}", self.storage))
+            .header("apikey", key)
+            .bearer_auth(key)
+            .json(&serde_json::json!({ "prefixes": paths }))
+            .send()
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "storage did not answer");
+                AppError::AuthUpstream
+            })?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            tracing::error!(status = %response.status(), bucket, "storage remove refused");
+            Err(AppError::AuthUpstream)
+        }
     }
 }

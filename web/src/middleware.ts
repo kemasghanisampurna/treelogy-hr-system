@@ -40,8 +40,14 @@ function safeNext(raw: string | null): string {
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname, search } = context.url;
-  // Assets and the API itself (proxied in dev) are not pages.
-  if (pathname.startsWith("/_") || pathname.startsWith("/api/") || /\.[a-z0-9]+$/i.test(pathname)) {
+  // Assets, the API itself (proxied in dev) and the API's own helpers on this
+  // machine (/internal/, refused when it comes through nginx) are not pages.
+  if (
+    pathname.startsWith("/_") ||
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/internal/") ||
+    /\.[a-z0-9]+$/i.test(pathname)
+  ) {
     return next();
   }
 

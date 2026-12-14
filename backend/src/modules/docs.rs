@@ -434,10 +434,10 @@ async fn letter_create(State(state): State<AppState>, Extension(caller): Extensi
 
 /// `PATCH /api/letters`: archive a letter, `{ id, title, photoPath? }`.
 ///
-/// The photo was uploaded to `letter-files/<letter id>/` beforehand. The
-/// Next.js app then removed a replaced photo with the service role; storage
-/// gives users no delete right on this bucket, so the replaced photo is kept
-/// here (the database reports it as `_replaced`, which is logged and dropped).
+/// The photo was uploaded to `letter-files/<letter id>/` beforehand. A
+/// replaced photo (reported by the database as `_replaced`) is removed with
+/// the service role, as the Next.js app did; users have no delete right on
+/// this bucket. A failed removal never fails the archive.
 ///
 /// # Arguments
 ///
@@ -451,8 +451,13 @@ async fn letter_create(State(state): State<AppState>, Extension(caller): Extensi
 async fn letter_archive(State(state): State<AppState>, Extension(caller): Extension<Caller>, body: Bytes) -> Response {
     match lenient(&state, &caller, "letters.archive", &body).await {
         Ok((status, mut body)) => {
-            if let Some(Value::String(old)) = body.as_object_mut().and_then(|fields| fields.remove("_replaced")) {
-                tracing::info!(path = %old, "replaced letter photo left in letter-files");
+            if let Some(Value::String(old)) = body.as_object_mut().and_then(|fields| fields.remove("_replaced"))
+                && let Err(failure) = state
+                    .admin
+                    .remove_objects(LETTER_FILES, std::slice::from_ref(&old))
+                    .await
+            {
+                tracing::warn!(path = %old, %failure, "replaced letter photo left in letter-files");
             }
             reply(status, body)
         }

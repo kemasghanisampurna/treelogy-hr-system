@@ -10,7 +10,7 @@
 //!
 //! Sending itself is NOT done here: the queue worker (`cron/wa-blast-worker`,
 //! owned by the scheduled-jobs module) drains queued recipients through
-//! `hris.wa_job`. Access follows the Receipt Sales menu (`receipt.view`), as
+//! `hris.wa_job`; send and retry start it at once. Access follows the Receipt Sales menu (`receipt.view`), as
 //! decided for the Next.js app.
 
 use std::{
@@ -1891,7 +1891,16 @@ async fn retry_route(
     if let (Some(ids), Some(fields)) = (only, args.as_object_mut()) {
         fields.insert("ids".to_owned(), Value::Array(ids));
     }
-    pass(&state, &caller, "wa.retry", &args).await
+    match run(&state, &caller, "wa.retry", &args).await {
+        Ok((status, body)) => {
+            let requeued = body.get("requeued").and_then(Value::as_u64).unwrap_or(0);
+            if status.is_success() && requeued > 0 {
+                crate::modules::platform::kick_wa_blast(&state);
+            }
+            reply(status, body)
+        }
+        Err(failure) => fail(failure),
+    }
 }
 
 /// `POST /api/wa-blast/campaigns/{id}/send`: confirms sending (idempotent),
@@ -1924,6 +1933,10 @@ async fn send_route(
         return reply(StatusCode::OK, started);
     }
     let queued = started.get("queued").cloned().unwrap_or_else(|| json!(0));
+    if queued.as_u64().unwrap_or(0) > 0 {
+        // Sending starts now, not at the next worker minute (`after(() => runDrain())`).
+        crate::modules::platform::kick_wa_blast(&state);
+    }
 
     let by = [who.name.as_str(), who.email.as_str()]
         .into_iter()
