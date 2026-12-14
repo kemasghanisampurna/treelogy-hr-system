@@ -1,0 +1,129 @@
+---
+/**
+ * Signed-in page frame: sidebar, top bar, mobile drawer and bottom bar.
+ *
+ * All of it is server-rendered HTML; the single `ShellControls` island adds the
+ * drawer, the account menu and the logout confirmation.
+ */
+import { Bell, Menu, UserRound, LogOut, X } from "lucide-react";
+
+import { BottomNav } from "@/components/layout/BottomNav";
+import { navLabel, visibleNav, bottomNav } from "@/components/layout/nav-items";
+import { Sidebar, isActive } from "@/components/layout/Sidebar";
+import { Avatar } from "@/components/ui/avatar";
+import ShellControls from "@/islands/ShellControls";
+import { shellDict, type Locale } from "@/lib/i18n";
+import Base from "./Base.astro";
+
+interface Props {
+  /** Page title; defaults to the menu label of the current page. */
+  title?: string;
+}
+
+const me = Astro.locals.me;
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const dict = shellDict(locale);
+const pathname = Astro.url.pathname;
+const items = visibleNav(me.permissions);
+const bottomItems = bottomNav(me.permissions);
+const current = items.find((item) => isActive(pathname, item.href));
+const extraTitles: Record<string, string> = { "/notifications": dict.notifications, "/profile": dict.profile };
+const title = Astro.props.title ?? (current ? navLabel(current, locale) : undefined) ?? extraTitles[pathname] ?? "Treelogy Workspace";
+const user = { name: me.name, roleName: me.roleName };
+---
+
+<Base title={title}>
+  <div class="min-h-screen lg:grid lg:grid-cols-[16rem_1fr]">
+    <aside class="sticky top-0 hidden h-screen lg:block">
+      <Sidebar items={items} user={user} locale={locale} pathname={pathname} />
+    </aside>
+
+    <div id="app-drawer" class="fixed inset-0 z-50 lg:hidden" hidden>
+      <div class="absolute inset-0 bg-bark/50 backdrop-blur-sm" data-close-drawer></div>
+      <div class="absolute left-0 top-0 h-full w-72 max-w-[82%] shadow-pop animate-in">
+        <button
+          type="button"
+          class="absolute -right-11 top-4 flex h-9 w-9 items-center justify-center rounded-lg bg-bark/80 text-cream"
+          data-close-drawer
+          aria-label={dict.closeMenu}
+        >
+          <X className="h-5 w-5" />
+        </button>
+        <Sidebar items={items} user={user} locale={locale} pathname={pathname} />
+      </div>
+    </div>
+
+    <div class="flex min-h-screen flex-col">
+      <header
+        class="app-chrome sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-cream/85 px-4 backdrop-blur-md sm:px-6"
+      >
+        <button
+          type="button"
+          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-sand lg:hidden"
+          data-open-drawer
+          aria-label={dict.openMenu}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <div class="flex flex-1 items-center gap-3">
+          <h1 class="font-display text-lg font-semibold text-ink lg:text-xl">{title}</h1>
+        </div>
+        <a
+          href="/notifications"
+          class="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-sand"
+          aria-label={dict.notifications}
+        >
+          <Bell className="h-5 w-5" />
+        </a>
+        <div class="relative">
+          <button
+            type="button"
+            data-account-toggle
+            class="flex cursor-pointer items-center rounded-full outline-none ring-offset-2 ring-offset-cream transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-forest-300"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-label={dict.accountMenu}
+          >
+            <Avatar name={user.name} size="sm" className="ring-0" />
+          </button>
+          <div
+            id="account-menu"
+            hidden
+            class="animate-menu absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-line bg-panel p-1.5 shadow-pop"
+          >
+            <div class="flex items-center gap-3 px-2.5 py-2">
+              <Avatar name={user.name} size="md" />
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-ink">{user.name}</p>
+                <p class="truncate text-xs text-muted">{user.roleName}</p>
+              </div>
+            </div>
+            <div class="my-1 h-px bg-line"></div>
+            <a
+              href="/profile"
+              class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-sand"
+            >
+              <UserRound className="h-4 w-4 text-muted" />
+              {dict.viewProfile}
+            </a>
+            <button
+              type="button"
+              data-logout
+              class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-clay transition-colors hover:bg-clay-soft"
+            >
+              <LogOut className="h-4 w-4" />
+              {dict.logout}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 px-4 pb-24 pt-5 sm:px-6 lg:pb-8 lg:pt-6">
+        <div class="mx-auto w-full max-w-7xl"><slot /></div>
+      </main>
+    </div>
+
+    <BottomNav items={bottomItems} locale={locale} pathname={pathname} />
+  </div>
+  <ShellControls client:load locale={locale} />
+</Base>

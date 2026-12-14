@@ -1,0 +1,47 @@
+---
+/**
+ * Pengajuan Pembayaran. One API call (the list, already filtered by RLS to what
+ * this user may see), then the module island. Same access rule as the Next.js page.
+ */
+import App from "@/layouts/App.astro";
+import PaymentRequests from "@/islands/PaymentRequests";
+import { query } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+import { can, type PaymentRequest } from "@/lib/types";
+import { witaToday } from "@/lib/utils";
+
+const me = Astro.locals.me;
+if (!can(me, "payment.request") && !can(me, "payment.manage") && !can(me, "payment.approve_ops")) {
+  return Astro.redirect("/dashboard");
+}
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+const requests = await query<PaymentRequest[]>(Astro.locals, "payment.list");
+
+// Absolute links, so they also work from the exported Excel file (after signing in).
+const host = Astro.request.headers.get("x-forwarded-host") ?? Astro.request.headers.get("host") ?? Astro.url.host;
+const proto = Astro.request.headers.get("x-forwarded-proto") ?? Astro.url.protocol.replace(":", "");
+const origin = `${proto}://${host}`;
+const link = (path: string) => `${origin}/api/files/payment-files/${path}`;
+const fileLinks = Object.fromEntries(
+  requests.map((r) => [r.id, { invoices: (r.invoicePaths ?? []).map(link), approval: r.approvalPath ? link(r.approvalPath) : "" }]),
+);
+const canManage = can(me, "payment.manage") || can(me, "employees.manage");
+---
+
+<App>
+  <div class="space-y-4">
+    <PaymentRequests
+      client:load
+      locale={locale}
+      requests={requests}
+      fileLinks={fileLinks}
+      today={witaToday()}
+      employeeId={me.employeeId}
+      name={me.name}
+      email={me.email}
+      canManage={canManage}
+      canApproveOps={can(me, "payment.approve_ops") || canManage}
+    />
+  </div>
+</App>

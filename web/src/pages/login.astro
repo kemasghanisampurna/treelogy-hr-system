@@ -1,0 +1,19 @@
+---
+import { Logo } from "@/components/layout/Logo";
+import LoginForm from "@/islands/LoginForm";
+import Base from "@/layouts/Base.astro";
+---
+
+<Base title="Masuk">
+  <div class="grain flex min-h-screen items-center justify-center px-4 py-10">
+    <div class="w-full max-w-sm">
+      <div class="mb-8 flex flex-col items-center text-center">
+        <Logo />
+        <h1 class="mt-6 font-display text-2xl font-bold text-ink">Masuk ke Treelogy Workspace</h1>
+        <p class="mt-1 text-sm text-muted">Sistem SDM untuk tim pabrik, kebun &amp; sales 🌿</p>
+      </div>
+      <LoginForm client:load />
+      <p class="mt-6 text-center text-xs text-faint">© 2026 Treelogy · Premium Organic Moringa</p>
+    </div>
+  </div>
+</Base>

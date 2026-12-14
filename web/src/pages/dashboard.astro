@@ -1,0 +1,16 @@
+---
+import App from "@/layouts/App.astro";
+
+const me = Astro.locals.me;
+---
+
+<App>
+  <div class="card p-6">
+    <p class="text-sm text-muted">Halo,</p>
+    <h2 class="font-display text-2xl font-bold text-ink">{me.name}</h2>
+    <p class="mt-1 text-sm text-muted">{me.roleName}</p>
+    <p class="mt-4 rounded-xl bg-gold-soft px-3 py-2 text-xs text-[#8a6512]">
+      Versi baru (Astro + Rust) sedang dibangun. Modul lain akan menyusul satu per satu.
+    </p>
+  </div>
+</App>

@@ -1,0 +1,515 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/sora";
+
+/* ============================================================
+   Treelogy Workspace — Design Tokens
+   Organic-green brand palette · Data-Dense dashboard system
+   ============================================================ */
+@theme {
+  /* Brand greens */
+  --color-forest-50: #f1f5ec;
+  --color-forest-100: #dde7d1;
+  --color-forest-200: #bccfa5;
+  --color-forest-300: #99b577;
+  --color-forest-400: #7d9c57;
+  --color-forest-500: #5f7e3e;
+  --color-forest-600: #3d5a2e;
+  --color-forest-700: #324a26;
+  --color-forest-800: #283b20;
+  --color-forest-900: #1f2e1a;
+  --color-forest-950: #131d10;
+
+  /* Supporting brand tones */
+  --color-olive: #6b7548;
+  --color-matcha: #8ba859;
+  --color-lime: #a4c26a;
+  --color-bark: #26331e;
+  --color-cream: #f6f4ea;
+  --color-sand: #ece8d8;
+
+  /* Semantic accents */
+  --color-gold: #e0a82e;
+  --color-gold-soft: #f6e6bf;
+  --color-clay: #c2603f;
+  --color-clay-soft: #f3ddd3;
+  --color-sky: #4a7ba6;
+  --color-sky-soft: #d8e6f0;
+
+  /* Neutrals (warm-tinted) */
+  --color-ink: #1f241b;
+  --color-muted: #5c6354;
+  /* faint: darkened from #8b9082 → readable (~4:1 on cream) yet still lighter than muted */
+  --color-faint: #6e7463;
+  --color-line: #e2e0d2;
+  --color-panel: #ffffff;
+
+  /* Typography (wired to next/font variables in layout.tsx) */
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Sora Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Radii */
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgba(31, 46, 26, 0.04), 0 6px 20px rgba(31, 46, 26, 0.06);
+  --shadow-pop: 0 12px 40px rgba(31, 46, 26, 0.14);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  h1, h2, h3, h4, h5 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+  /* Custom scrollbar */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: #cdd2c0;
+    border-radius: 9999px;
+    border: 3px solid var(--color-cream);
+  }
+  ::-webkit-scrollbar-thumb:hover { background: #b6bda5; }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .grain {
+    background-image: radial-gradient(rgba(31, 46, 26, 0.025) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  .card {
+    background: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-2xl);
+    box-shadow: var(--shadow-card);
+  }
+}
+
+@keyframes slide-in-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.animate-in { animation: slide-in-left 0.22s ease-out; }
+.animate-sheet { animation: slide-in-right 0.26s cubic-bezier(0.22, 1, 0.36, 1); }
+.fade-up { animation: fade-up 0.3s ease-out both; }
+
+/* Modal / confirmation dialog */
+@keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dialog-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-overlay { animation: overlay-in 0.18s ease-out; }
+.animate-dialog { animation: dialog-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Header account dropdown — scales out from the top-right anchor */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-menu { animation: menu-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: top right; }
+
+/* Toast — slides down from the top of the frame */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-14px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-10px) scale(0.98); }
+}
+.animate-toast-in { animation: toast-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-toast-out { animation: toast-out 0.2s ease-in both; }
+
+/* Success checkmark — draws the ring then the tick */
+@keyframes draw-stroke { to { stroke-dashoffset: 0; } }
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.4); }
+  60% { transform: scale(1.08); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes soft-glow {
+  0% { box-shadow: 0 0 0 0 rgba(107, 117, 72, 0.45); }
+  100% { box-shadow: 0 0 0 22px rgba(107, 117, 72, 0); }
+}
+.animate-pop-in { animation: pop-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-glow { animation: soft-glow 0.9s ease-out 0.2s both; }
+
+/* Clock-in stamp: a ring that radiates outward once (GPU: transform+opacity only). */
+@keyframes stamp-ring {
+  0% { opacity: 0.5; transform: scale(0.65); }
+  100% { opacity: 0; transform: scale(2.3); }
+}
+.animate-stamp-ring { animation: stamp-ring 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Clock-in mascot: a lively multi-bounce settle (transform+opacity, one shot). */
+@keyframes cat-bounce {
+  0% { opacity: 0; transform: translateY(12px) scale(0.5) rotate(-8deg); }
+  45% { opacity: 1; transform: translateY(-8px) scale(1.14) rotate(6deg); }
+  62% { transform: translateY(0) scale(0.96) rotate(-4deg); }
+  78% { transform: translateY(-2px) scale(1.03) rotate(2deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+}
+.animate-cat-bounce { animation: cat-bounce 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Celebratory paw burst: each particle flings to its own --dx/--dy and fades. */
+@keyframes paw-burst {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.3) rotate(0); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--rot)); }
+}
+.animate-paw { animation: paw-burst 0.85s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Cat mascot secondary motion (SVG parts) — finite, one-shot, transform-only. */
+@keyframes ear-twitch {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(-7deg); }
+  60% { transform: rotate(4deg); }
+}
+.cat-ear-l { transform-box: fill-box; transform-origin: 80% 100%; animation: ear-twitch 1.1s ease-in-out 0.55s 2 both; }
+.cat-ear-r { transform-box: fill-box; transform-origin: 20% 100%; animation: ear-twitch 1.1s ease-in-out 0.7s 2 both; }
+@keyframes cat-sweat {
+  0% { opacity: 0; transform: translateY(-5px) scale(0.5); }
+  30% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(12px) scale(0.85); }
+}
+.cat-sweat { transform-box: fill-box; transform-origin: center; animation: cat-sweat 1.3s ease-in 0.5s 1 both; }
+
+/* Idle "breathing" bob + ground-shadow squash (finite, starts after entry). */
+@keyframes cat-idle {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3px) scale(1.015); }
+}
+.cat-body { transform-box: fill-box; transform-origin: 50% 100%; animation: cat-idle 0.9s ease-in-out 0.85s 4 both; }
+@keyframes cat-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.20; }
+  50% { transform: scaleX(0.88); opacity: 0.12; }
+}
+.cat-shadow { transform-box: fill-box; transform-origin: 50% 50%; animation: cat-shadow 0.9s ease-in-out 0.85s 4 both; }
+/* Eye blink — quick vertical squash, twice across the moment (open eyes only). */
+@keyframes cat-blink {
+  0%, 43%, 100% { transform: scaleY(1); }
+  45.5% { transform: scaleY(0.08); }
+  48% { transform: scaleY(1); }
+  89% { transform: scaleY(1); }
+  91.5% { transform: scaleY(0.08); }
+  94% { transform: scaleY(1); }
+}
+.cat-blink { transform-box: fill-box; transform-origin: 50% 50%; animation: cat-blink 3.4s ease-in-out 0.7s 1 both; }
+/* Tail wag */
+@keyframes cat-tail {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-11deg); }
+  75% { transform: rotate(11deg); }
+}
+.cat-tail { transform-box: fill-box; transform-origin: 85% 90%; animation: cat-tail 0.72s ease-in-out 0.35s 5 both; }
+/* Twinkling sparkles (on-time) */
+@keyframes sparkle {
+  0% { opacity: 0; transform: scale(0) rotate(0deg); }
+  45% { opacity: 1; transform: scale(1) rotate(35deg); }
+  100% { opacity: 0; transform: scale(0.4) rotate(80deg); }
+}
+.animate-sparkle { transform-box: fill-box; transform-origin: center; animation: sparkle 1.1s ease-in-out both; }
+
+/* ============================================================
+   Inventaris — motion layer
+   Aturan yang dipegang di seluruh blok ini:
+   · hanya transform + opacity (tak pernah width/height/top/left)
+   · finite & deterministik — tidak ada animasi tak berujung
+   · stagger satu grup dibatasi ≤ 0.5s agar terbaca satu ketukan
+   · prefers-reduced-motion sudah dimatikan global di bawah
+   ============================================================ */
+
+/* Kedatangan berjenjang: setiap item membawa --i (index, di-cap 8 di komponen)
+   sehingga seluruh daftar tetap tiba dalam satu beat, berapa pun panjangnya. */
+.stagger-item {
+  animation: fade-up 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+/* QR muncul: mengecil-berputar sedikit lalu mengunci — memberi kesan "dicetak". */
+@keyframes qr-in {
+  0% { opacity: 0; transform: scale(0.82) rotate(-3deg); }
+  60% { opacity: 1; transform: scale(1.03) rotate(0.6deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+.animate-qr-in { animation: qr-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Sapuan garis pemindai satu kali di atas QR: afirmasi "ini siap dipindai". */
+@keyframes qr-scan {
+  0% { opacity: 0; transform: translateY(-10%); }
+  12% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(110%); }
+}
+.animate-qr-scan { animation: qr-scan 1.5s cubic-bezier(0.4, 0, 0.2, 1) 0.35s 2 both; }
+
+/* Pergantian isi kartu detail — flip halus pada sumbu X. */
+@keyframes flip-in {
+  from { opacity: 0; transform: perspective(600px) rotateX(-8deg) translateY(8px); }
+  to { opacity: 1; transform: perspective(600px) rotateX(0) translateY(0); }
+}
+.animate-flip-in { animation: flip-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Baris yang dihapus menyusut keluar sebelum benar-benar dilepas dari state. */
+@keyframes row-out {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.96) translateX(-8px); }
+}
+.animate-row-out { animation: row-out 0.24s ease-in both; }
+
+/* Angka statistik naik saat filter berubah (nilai, bukan layout, yang bergerak). */
+@keyframes count-up {
+  from { opacity: 0.35; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-count-up { animation: count-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Ring denyut di tombol scan selama kamera aktif — finite (6 denyut, lalu diam). */
+@keyframes pulse-ring {
+  0% { opacity: 0.45; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+.animate-pulse-ring { animation: pulse-ring 1.2s cubic-bezier(0.22, 1, 0.36, 1) 6 both; }
+
+/* Full visible-viewport height — tracks the dynamic mobile viewport,
+   with a 100vh fallback for older browsers. */
+.h-dvh-screen {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100vh;
+  max-height: 100dvh;
+}
+
+/* Fullscreen camera: hide the app topbar + bottom nav for a clean frame. */
+body.camera-open .app-chrome {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ── Receipt Sales: sapuan cross-check hasil fulfill ──────────────
+   Badge hasil muncul berjenjang PERSIS saat verifikasi tiap potongan pulang
+   dari Shopify — animasinya mengikuti data sungguhan, bukan teater sesudahnya.
+   Hanya transform/opacity (GPU), 220 ms per badge, jenjang ≤45 ms; dengan
+   potongan 20 satu gelombang tuntas <1,2 dtk selagi potongan berikut masih
+   di jaringan — terasa hidup tanpa pernah menahan siapa pun. */
+/* Koreografi 3 fase, mengikuti doktrin gerak HyperFrames:
+   "smooth beats bouncy" — settle power3.out tanpa overshoot (overshoot itu
+   register main-main, bukan premium), dan satu gelombang stagger dibatasi
+   ≤0,5 dtk supaya terbaca sebagai SATU ketukan, bukan antrean menetes. */
+
+/* Fase 1 — MEMERIKSA: pil dengan sheen berjalan selagi potongan itu sedang
+   ditanyakan ke Shopify. Gradien di background-position: GPU-murah, tanpa
+   layout. */
+@keyframes hf-sheen {
+  from { background-position: -140% 0; }
+  to   { background-position: 240% 0; }
+}
+.hf-checking {
+  background-image: linear-gradient(100deg,
+    rgba(61, 90, 46, 0.07) 20%, rgba(61, 90, 46, 0.16) 40%,
+    rgba(61, 90, 46, 0.07) 60%);
+  background-size: 220% 100%;
+  animation: hf-sheen 1.1s linear infinite;
+}
+
+/* Fase 2 — RESOLUSI: badge settle 240 ms kurva power3.out (tanpa pantul),
+   jenjang 25 ms per kartu → gelombang 20 kartu tuntas tepat 0,5 dtk. */
+@keyframes fulfill-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+.fulfill-pop { animation: fulfill-pop 240ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+
+/* Centang sukses MENGGAMBAR dirinya — stroke-dashoffset pada path Lucide,
+   mulai setelah badge-nya mendarat. */
+@keyframes hf-draw { to { stroke-dashoffset: 0; } }
+.hf-check-draw path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  animation: hf-draw 300ms cubic-bezier(0.215, 0.61, 0.355, 1) 140ms both;
+}
+
+/* Fase 3 — MOMEN PENUTUP: glow bloom sekali jalan di tombol saat SEMUA
+   terverifikasi tanpa gagal. Doktrin ambient-glow: puncak ≤0,45, selesai
+   dan diam — bukan kerlip berulang. */
+@keyframes hf-glow-done {
+  0%   { box-shadow: 0 0 0 0 rgba(61, 90, 46, 0); }
+  35%  { box-shadow: 0 0 0 6px rgba(61, 90, 46, 0.28), 0 0 24px 4px rgba(61, 90, 46, 0.35); }
+  100% { box-shadow: 0 0 0 0 rgba(61, 90, 46, 0); }
+}
+.hf-glow-done { animation: hf-glow-done 900ms cubic-bezier(0.19, 1, 0.22, 1) both; }
+
+/* Bilah kemajuan tipis — scaleX dari transform inline, tanpa layout. */
+.hf-progress-track { overflow: hidden; }
+.hf-progress-fill {
+  transform-origin: left center;
+  transition: transform 260ms cubic-bezier(0.215, 0.61, 0.355, 1);
+}
+
+/* ═══ PANEL PENUTUP "SEMUA BERES" ═══
+   Doktrin HyperFrames: satu ketukan masuk, cincin menggambar dirinya, baris
+   rincian berjenjang 60 ms (4 baris = 0,24 dtk — jauh di bawah batas 0,5 dtk
+   satu-ketukan), lalu DIAM. Tidak ada yang berdenyut abadi: rasa selesai
+   datang dari gerak yang BERHENTI, bukan dari kerlip yang terus meminta
+   perhatian. */
+@keyframes hf-done-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+.hf-done-panel { animation: hf-done-in 420ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+
+/* Cincin mengelilingi centang — menyapu sekali, searah jarum jam. */
+@keyframes hf-ring-draw { to { stroke-dashoffset: 0; } }
+.hf-done-ring circle {
+  stroke-dasharray: 126;
+  stroke-dashoffset: 126;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  animation: hf-ring-draw 620ms cubic-bezier(0.19, 1, 0.22, 1) 120ms both;
+}
+.hf-done-ring path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  animation: hf-draw 340ms cubic-bezier(0.215, 0.61, 0.355, 1) 520ms both;
+}
+
+/* Baris rincian: jenjang lewat --i, dibaca dari atas ke bawah. */
+@keyframes hf-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+.hf-done-row {
+  animation: hf-row-in 300ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  animation-delay: calc(620ms + var(--i) * 60ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hf-done-panel, .hf-done-row { animation: none; }
+  .hf-done-ring circle, .hf-done-ring path {
+    animation: none; stroke-dasharray: none; stroke-dashoffset: 0;
+  }
+}
+
+/* Sorotan kartu ditahan — dua denyut cincin lalu diam; kelasnya dicabut
+   dari state setelah beberapa detik, kartu kembali polos. */
+@keyframes hf-spotlight {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(138, 101, 18, 0); }
+  30%      { box-shadow: 0 0 0 4px rgba(138, 101, 18, 0.45); }
+}
+.hf-spotlight { animation: hf-spotlight 1s cubic-bezier(0.215, 0.61, 0.355, 1) 2 both; }
+
+/* ═══ MENUNGGU LAPORAN WHATSAPP ═══
+   Pesan sudah diterima Qontak, laporan sampai/tidaknya belum datang. Satu
+   busur langit mengitari jam (rotate, 1,4 dtk) + sapuan tipis di barisnya
+   — tanda "masih diproses" yang tenang. Begitu laporan datang, kelasnya
+   lepas dan centang hf-check-draw menggambar dirinya: gerak BERHENTI = beres.
+   Hanya transform/opacity/background-position. */
+@keyframes hf-orbit { to { transform: rotate(360deg); } }
+@keyframes hf-tick {
+  0%, 100% { opacity: 0.55; }
+  50%      { opacity: 1; }
+}
+.hf-await {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: var(--color-sky-soft);
+  color: var(--color-sky);
+}
+.hf-await > svg { animation: hf-tick 1.4s ease-in-out infinite; }
+.hf-await::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  border-top-color: var(--color-sky);
+  animation: hf-orbit 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.hf-awaiting-row {
+  background-image: linear-gradient(100deg,
+    rgba(74, 123, 166, 0) 20%, rgba(74, 123, 166, 0.09) 45%,
+    rgba(74, 123, 166, 0) 70%);
+  background-size: 220% 100%;
+  animation: hf-sheen 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hf-await > svg, .hf-await::after, .hf-awaiting-row { animation: none; }
+  .hf-await::after { border-top-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fulfill-pop, .hf-checking, .hf-glow-done { animation: none; }
+  .hf-spotlight { animation: none; box-shadow: 0 0 0 3px rgba(138, 101, 18, 0.45); }
+  .hf-check-draw path { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .hf-progress-fill { transition: none; }
+}
+
+/* ═══ WIZARD TAMBAH BARANG: company → kategori → QR ═══
+   Doktrin HyperFrames: arah gerak = arah navigasi (maju masuk dari kanan,
+   mundur dari kiri), settle power3.out tanpa pantul, kartu pilihan tiba
+   berjenjang 30 ms (10 kartu = 0,3 dtk — satu ketukan), lalu DIAM. */
+@keyframes wz-in-fwd {
+  from { opacity: 0; transform: translateX(18px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes wz-in-back {
+  from { opacity: 0; transform: translateX(-18px); }
+  to   { opacity: 1; transform: none; }
+}
+.wz-in-fwd  { animation: wz-in-fwd 300ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+.wz-in-back { animation: wz-in-back 300ms cubic-bezier(0.215, 0.61, 0.355, 1) both; }
+
+.wz-card {
+  animation: hf-row-in 280ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  animation-delay: calc(80ms + var(--i, 0) * 30ms);
+}
+
+/* Kode aset "tercetak" huruf demi huruf, setelah cincin centang selesai. */
+@keyframes wz-char-in {
+  from { opacity: 0; transform: translateY(4px); filter: blur(2px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+.wz-char {
+  display: inline-block;
+  animation: wz-char-in 220ms cubic-bezier(0.215, 0.61, 0.355, 1) both;
+  animation-delay: calc(360ms + var(--i, 0) * 28ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wz-in-fwd, .wz-in-back, .wz-card, .wz-char { animation: none; }
+}

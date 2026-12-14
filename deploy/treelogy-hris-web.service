@@ -1,0 +1,33 @@
+[Unit]
+Description=Treelogy HRIS web (Astro, server-rendered)
+After=network-online.target treelogy-hris-api.service
+Wants=network-online.target treelogy-hris-api.service
+
+[Service]
+Type=simple
+User=thris
+Group=thris
+WorkingDirectory=/opt/treelogy-hris/web
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3460
+Environment=BACKEND_URL=http://127.0.0.1:3450
+ExecStart=/usr/bin/node dist/server/entry.mjs
+Restart=always
+RestartSec=2
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+LockPersonality=true
+CapabilityBoundingSet=
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

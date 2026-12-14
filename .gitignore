@@ -25,3 +25,9 @@ OFFICE_EMPLOYEE MASTER FILE*.xlsx
 
 # Dokumentasi API pihak ketiga (unduhan lokal, bukan bagian kode)
 Qontak-API-*.yaml
+
+# Astro + Rust rewrite
+backend/target/
+web/node_modules/
+web/dist/
+web/.astro/
