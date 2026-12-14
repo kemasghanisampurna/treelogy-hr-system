@@ -8,7 +8,7 @@
 import { Bell, Menu, UserRound, LogOut, X } from "lucide-react";
 
 import { BottomNav } from "@/components/layout/BottomNav";
-import { navLabel, visibleNav, bottomNav } from "@/components/layout/nav-items";
+import { isPorted, navLabel, visibleNav, bottomNav } from "@/components/layout/nav-items";
 import { Sidebar, isActive } from "@/components/layout/Sidebar";
 import { Avatar } from "@/components/ui/avatar";
 import ShellControls from "@/islands/ShellControls";
@@ -68,6 +68,7 @@ const user = { name: me.name, roleName: me.roleName };
         <div class="flex flex-1 items-center gap-3">
           <h1 class="font-display text-lg font-semibold text-ink lg:text-xl">{title}</h1>
         </div>
+        {isPorted("/notifications") && (
         <a
           href="/notifications"
           class="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-muted transition-colors hover:bg-sand"
@@ -75,6 +76,7 @@ const user = { name: me.name, roleName: me.roleName };
         >
           <Bell className="h-5 w-5" />
         </a>
+        )}
         <div class="relative">
           <button
             type="button"
@@ -99,6 +101,7 @@ const user = { name: me.name, roleName: me.roleName };
               </div>
             </div>
             <div class="my-1 h-px bg-line"></div>
+            {isPorted("/profile") && (
             <a
               href="/profile"
               class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-ink transition-colors hover:bg-sand"
@@ -106,6 +109,7 @@ const user = { name: me.name, roleName: me.roleName };
               <UserRound className="h-4 w-4 text-muted" />
               {dict.viewProfile}
             </a>
+            )}
             <button
               type="button"
               data-logout

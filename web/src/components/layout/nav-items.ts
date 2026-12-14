@@ -64,6 +64,22 @@ const ITEMS: Record<string, NavItem> = {
   "/super-admin": { href: "/super-admin", label: "Super Admin", labelEn: "Super Admin", icon: Crown, perm: SUPERADMIN_PERM },
 };
 
+/**
+ * Pages that exist in this app so far. A menu (or header link) appears only
+ * once its page has been ported, so nobody lands on a missing page; anything
+ * else is still on the Next.js app (see `LEGACY_ORIGIN`). Add a path here in
+ * the same commit that adds its page.
+ */
+export const PORTED = new Set<string>(["/dashboard", "/payment-requests"]);
+
+/** Whether a page exists in this app. */
+export function isPorted(href: string): boolean {
+  return PORTED.has(href);
+}
+
+/** The Next.js app, which still serves every page not yet ported. */
+export const LEGACY_ORIGIN = "https://treelogy-hr-system.vercel.app";
+
 export type Audience = "ops" | "self";
 
 /**
@@ -104,7 +120,7 @@ function visibleFor(permissions: string[]): Set<string> {
     // Peran & Akses: khusus admin (access.roles). HR yang hanya punya
     // access.users tidak melihat menu ini.
     const ok = href === "/access" ? set.has("access.roles") : set.has(item.perm);
-    if (ok) allowed.add(href);
+    if (ok && PORTED.has(href)) allowed.add(href);
   }
   return allowed;
 }

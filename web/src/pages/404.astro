@@ -1,0 +1,41 @@
+---
+/**
+ * Unknown address. Signed-in visitors usually got here through an old link to
+ * a module that is not ported yet, so they get a way to the Next.js app, which
+ * still serves it, instead of a dead end.
+ */
+import { ArrowUpRight, LayoutDashboard } from "lucide-react";
+
+import App from "@/layouts/App.astro";
+import { LEGACY_ORIGIN } from "@/components/layout/nav-items";
+
+Astro.response.status = 404;
+const path = Astro.url.pathname;
+const legacy = `${LEGACY_ORIGIN}${path}${Astro.url.search}`;
+---
+
+<App title="Belum tersedia">
+  <div class="card mx-auto max-w-lg p-6 text-center sm:p-8">
+    <p class="text-xs font-semibold uppercase tracking-wide text-muted">404</p>
+    <h2 class="mt-2 font-display text-xl font-bold text-ink">Halaman ini belum ada di versi baru</h2>
+    <p class="mt-2 text-sm leading-relaxed text-muted">
+      Versi baru HRIS sedang dipindahkan modul demi modul. Halaman
+      <code class="rounded bg-sand px-1.5 py-0.5 text-xs text-ink">{path}</code>
+      masih tersedia di versi lama, dengan data yang sama.
+    </p>
+    <div class="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
+      <a
+        href={legacy}
+        class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-forest-600 px-4 py-2.5 text-sm font-semibold text-cream shadow-sm transition-colors hover:bg-forest-700"
+      >
+        Buka di versi lama <ArrowUpRight className="h-4 w-4" />
+      </a>
+      <a
+        href="/dashboard"
+        class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-line px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-sand"
+      >
+        <LayoutDashboard className="h-4 w-4" /> Ke dashboard
+      </a>
+    </div>
+  </div>
+</App>

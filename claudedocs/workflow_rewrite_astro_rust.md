@@ -1,0 +1,166 @@
+# Workflow: port penuh HRIS ke Astro + Rust (VPS)
+
+Branch: `rewrite/astro-rust` · Target: `hris.treelogy-services.my.id` · Dibuat 14 Des 2026
+Strategi: sistematis, modul demi modul, app Next.js di Vercel tetap jalan sampai cutover.
+
+---
+
+## 0. Kondisi awal (terverifikasi)
+
+| Hal | Kondisi |
+|---|---|
+| Halaman Next.js | 22 modul di `src/app/(dashboard)`, ±69 route API, 5 job terjadwal |
+| Sudah diport | login, kerangka, dashboard (placeholder), Pengajuan Pembayaran |
+| Service role | dipakai di ±25 berkas Next: semua cron, lupa sandi, buat akun (`auth.admin.*`), push, bulk absensi, WA blast, ingest Tokopedia |
+| Integrasi eksternal | Qontak (WA), SMTP + OTP, VAPID (web push), Tokopedia ingest, Omnichannel, Combined Discount, AI ekstraksi struk |
+| Fitur HR A1/A3 | memo Mutia 2 Des; 16 pertanyaan klarifikasi dikirim 4 Des, **jawaban belum masuk** |
+
+Ukuran modul (baris komponen + route API), sebagai patokan beban:
+
+| Modul | Komponen | API | Catatan |
+|---|---|---|---|
+| attendance | 4239 | 994 | GPS, geofence, selfie, approval, bulk (service role), ekspor |
+| receipt-sales | 3103 | 419 | AI ekstraksi, omni tracking |
+| wa-blast | 2507 | 308 | Qontak, worker cron |
+| inventory | 2195 | 215 | foto (bucket) |
+| travel | 1880 | 451 | berkas (bucket), persetujuan |
+| employees | 1424 | 314 | buat akun (auth admin), KTP, kontrak |
+| tokopedia-reviews | 1394 | 718 | ingest (secret), pull |
+| leave | 1170 | 384 | bukti (bucket), saldo, tabungan libur |
+| documents | 1066 | 173 | berkas |
+| eligible-customers | 885 | 137 | |
+| shifts | 878 | 191 | jadwal, template |
+| overtime | 832 | 384 | bukti |
+| letters | 770 | 170 | foto, admin |
+| payroll | 727 (+217 hlm) | 94 | |
+| access | 508 | — | peran & izin |
+| holidays | 302 | 63 | |
+| dashboard | 299 (+362 hlm) | — | |
+| profile | 280 | — | |
+| super-admin | 177 | 48 | |
+| kpi, org-structure | halaman saja | — | |
+| notifications | 86 | 17 | + push |
+
+---
+
+## 1. Keputusan arsitektur (harus diputuskan sebelum fase 3)
+
+**D1. Service role key di VPS.** Hal yang tidak bisa lewat RLS: `auth.admin.*` (buat akun, reset
+sandi), job lintas pengguna, push ke orang lain.
+- Rekomendasi: semua pekerjaan *database* yang butuh hak lebih → fungsi `SECURITY DEFINER` di skema
+  privat `hris` yang memeriksa `has_perm()/is_hr()` sendiri (pola `hris.notify`). Service key hanya
+  untuk Auth Admin API dan job, disimpan di `/etc/treelogy-hris/api.env` (0600, user `thris`),
+  tidak pernah dipakai untuk permintaan biasa.
+
+**D2. Job terjadwal.** Dijalankan di Rust (`tokio` interval + `pg_try_advisory_lock` agar satu kali
+jalan), di belakang `JOBS_ENABLED`. **Tetap mati sampai cutover**: kalau Vercel dan VPS sama-sama
+jalan, pengingat dan WA terkirim dua kali.
+
+**D3. Web push.** Langganan push terikat ke origin, jadi pengguna VPS butuh langganan sendiri. Tabel
+`push_subscriptions` dipakai bersama (kolom endpoint sudah unik); pengirim memakai kunci VAPID yang
+sama dengan Vercel supaya satu langganan bisa dikirimi dari server mana pun.
+
+**D4. Sinkron dengan app lama.** Selama paralel, setiap perubahan ke modul yang **sudah** diport di
+app Next harus ikut diterapkan di `web/` (contoh: kolom Pembayaran). `main` di-merge ke
+`rewrite/astro-rust` tiap selesai satu modul.
+
+**D5. A1/A3 menunggu jawaban HR.** Fondasi yang aman dibangun duluan (lihat fase 2); aturan bisnis
+yang bergantung jawaban HR (siapa boleh koreksi, apakah alasan telat wajib, batas menit) dibuat
+sebagai pengaturan, bukan kode keras.
+
+---
+
+## 2. Fase & urutan kerja
+
+Pola per modul (wajib untuk setiap fase 2–7):
+1. Inventaris route API & query `lib/data.ts` milik modul.
+2. Migrasi `hris.<modul>_*`: baca = `SECURITY INVOKER` (RLS), aksi berhak tinggi = `SECURITY DEFINER`
+   dengan cek izin eksplisit; kode error = kunci `api-error.ts` yang sudah ada.
+3. Daftarkan op di `backend/src/ops.rs`; bucket baru di `storage.rs::BUCKETS`.
+4. Salin komponen dari `src/components/<modul>` ke `web/src/components/<modul>`; ganti hanya
+   `fetch('/api/...')` → `writeOp/readOp`, `router.refresh()` → baca ulang, unggah → `/api/files`.
+5. Halaman `web/src/pages/<modul>.astro`: satu `batch` untuk semua bacaan + cek izin sama dengan Next.
+6. Tandai modul di `PORTED` (nav) → menu muncul.
+7. Gerbang kualitas: `cargo clippy -D warnings`, `cargo test`, `astro check`, uji SQL sebagai pengguna
+   (izin ditolak / data orang lain tidak terlihat), uji paritas di browser (login) terhadap Vercel.
+8. `deploy/deploy.sh`, commit ke `rewrite/astro-rust`, perbarui tabel status.
+
+### Fase 1 — Pengerasan kerangka (sekarang)
+- [ ] 1.1 Daftar `PORTED` di `nav-items.ts`: sidebar, bottom nav, dan redirect hanya untuk modul yang
+      sudah ada. Halaman yang belum ada → halaman 404 berbahasa Indonesia dengan tautan ke versi lama.
+- [ ] 1.2 `web/src/pages/404.astro`.
+- [ ] 1.3 Sinkron kit UI: salin sisa `components/ui/*` (card, stat-card, progress, scope-tabs,
+      approval-status, change-decision, otp-input, language-toggle).
+- [ ] 1.4 Lonceng notifikasi + halaman notifikasi (tabel `notifications`, RLS milik sendiri) —
+      dipakai semua modul.
+- Checkpoint: pengguna VPS tidak pernah melihat tautan rusak.
+
+### Fase 2 — Absensi + A1 + A3 (prioritas HR)
+- [ ] 2.1 Ops baca: rekap hari ini, riwayat, kalender tim, pengaturan, geofence, permintaan approval.
+- [ ] 2.2 `hris.attendance_clock(p)`: port 1:1 `api/attendance/clock` (hari libur, geofence per tim,
+      selfie → bucket `attendance-selfies` via `/api/files`, di luar area → `clock_approval_requests`).
+- [ ] 2.3 Approval clock (`approvals`), pengaturan (`settings`), ekspor (`export`).
+- [ ] 2.4 `hris.attendance_bulk` SECURITY DEFINER + cek `is_hr()` (menggantikan admin client).
+- [ ] 2.5 **A3 fondasi — riwayat koreksi tanpa menimpa data asli**: tabel `attendance_revisions`
+      (append-only) diisi **trigger** `BEFORE UPDATE OR DELETE` di `attendance`: menyimpan baris lama,
+      pelaku (`auth.uid()`), waktu, alasan (`hris.reason` dari `set_config`). Karena trigger, perubahan
+      dari app Vercel **juga** tercatat. UI: lencana "dikoreksi" + panel riwayat di detail absensi.
+- [ ] 2.6 **A1 — alasan telat**: kolom `attendance.late_reason`; diisi dari catatan approval saat
+      disetujui (sekarang hilang setelah pending) dan dari input opsional saat clock-in telat.
+      Ditampilkan di detail, riwayat, dan ekspor. Wajib/tidaknya = pengaturan (`attendance_settings`).
+- [ ] 2.7 Kamera, peta geofence, jam sinkron: komponen klien disalin apa adanya.
+- Checkpoint: clock-in dari HP di VPS tercatat sama persis seperti di Vercel; koreksi HR muncul di riwayat.
+- Menunggu HR: alur pengajuan koreksi oleh karyawan (A3 tahap 2), wajib alasan telat (A1).
+
+### Fase 3 — Cuti, lembur, shift, hari libur, tabungan libur (+ B2)
+- [ ] leave (bukti → bucket), overtime (bukti), shifts & jadwal/template, holidays, tabungan.
+- [ ] B1 sudah ada (alasan tolak wajib) — pastikan ikut terport.
+- [ ] B2 batas waktu persetujuan + eskalasi: kolom `due_at` + job eskalasi (aktif saat cutover, D2).
+
+### Fase 4 — Orang & akses
+- [ ] profile, employees (buat akun → Auth Admin, KTP, kontrak + `contracts/doc`), org-structure,
+      access (peran & izin), super-admin, users.
+- [ ] Lupa sandi (OTP via SMTP) di Rust: `auth/forgot/*`, rate limit nginx.
+- [ ] Push: `push/subscribe`, pengirim VAPID di Rust, `hris.notify` ikut mengirim push lewat antrean.
+
+### Fase 5 — Payroll & KPI
+- [ ] payroll (217 baris halaman + komponen), kpi.
+
+### Fase 6 — Dokumen & aset
+- [ ] travel, documents, letters, inventory — tiap bucket masuk `BUCKETS`.
+
+### Fase 7 — Penjualan & integrasi
+- [ ] receipt-sales (ekstraksi AI, omni tracking), eligible-customers, tokopedia-reviews (ingest
+      dengan secret), wa-blast (Qontak). Secret di `api.env`.
+
+### Fase 8 — Job & dashboard
+- [ ] Job Rust: cleanup-storage, contract-reminders, clock-reminders, holiday-greetings,
+      wa-blast-worker, eskalasi B2. `JOBS_ENABLED=false` sampai cutover.
+- [ ] Dashboard sungguhan (362 baris halaman Next) + `nav-counts`.
+
+### Fase 9 — Cutover
+- [ ] Checklist di `rewrite-astro-rust.md`; uji paritas semua modul; matikan cron Vercel, nyalakan
+      `JOBS_ENABLED`; arahkan pengguna; Vercel jadi cadangan baca-saja 2 minggu.
+
+---
+
+## 3. Ketergantungan
+
+```
+F1 kerangka ─┬─> F2 absensi ──> F3 cuti/lembur/shift ──┐
+             ├─> F4 orang & akses (D1) ─> push ────────┼─> F8 job & dashboard ─> F9 cutover
+             ├─> F5 payroll/KPI                        │
+             ├─> F6 dokumen & aset                     │
+             └─> F7 integrasi (secret) ────────────────┘
+```
+F2–F7 tidak saling bergantung kecuali lewat F1 (kit UI, notifikasi); urutan mengikuti prioritas HR.
+
+## 4. Risiko
+
+| Risiko | Mitigasi |
+|---|---|
+| Kirim ganda (WA, pengingat) saat paralel | job mati sampai cutover (D2) |
+| App lama berubah, port tertinggal | D4: merge `main` per modul, daftar modul ported |
+| Aturan izin berbeda antara app | logika di SQL + RLS yang sama; uji "orang lain tidak terlihat" per modul |
+| Service key bocor | hanya di `api.env` 0600, hanya Auth Admin & job |
+| A1/A3 berubah setelah jawaban HR | fondasi berbasis trigger & pengaturan, aturan bisnis dapat diubah tanpa migrasi data |
