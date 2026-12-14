@@ -75,7 +75,8 @@ Ditutup 14 Des 2026:
   Ini hanya berjalan bila kredensial Qontak terisi. Lease database mencegah tabrakan dengan worker
   Next.
 
+- **Detail slip gaji** kini butuh `payroll.process` atau `payroll.salary` untuk slip orang lain, di
+  kedua aplikasi (Next: commit b4261eb di `main`; VPS: migrasi `0109_hris_payslip_salary`).
+
 Masih terbuka:
-- **Detail slip gaji:** pemegang `employees.manage` tanpa hak gaji bisa membuka slip orang lain.
-  Perilaku ini sama dengan Next; perbaiki di kedua aplikasi.
 - **B2** (tenggat persetujuan + eskalasi) belum dibangun, menunggu jawaban HR.
