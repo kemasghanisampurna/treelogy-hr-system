@@ -11,6 +11,7 @@ import { parseCsv, parseXlsx } from "@/lib/eligible-customers/parse";
 import { displayWaPhone, normalizeWaPhone, PHONE_FIX_TEXT, PHONE_PROBLEM_TEXT, type PhoneFix } from "@/lib/qontak/phone";
 import { humanTemplateName, renderPreview, slotId, type TemplateSlot, type WaTemplate } from "@/lib/qontak/template";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 import { useLocale } from "@/components/layout/locale-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -736,14 +737,9 @@ function MapSelect({
   return (
     <div className="space-y-1.5">
       <label htmlFor={id} className="block truncate text-xs font-medium text-muted">{label}</label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-10 w-full cursor-pointer rounded-xl border border-line bg-panel px-3 text-sm text-ink focus:border-forest-400 focus:outline-none focus:ring-2 focus:ring-forest-200"
-      >
+      <Select id={id} value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+      </Select>
     </div>
   );
 }

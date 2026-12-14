@@ -71,13 +71,8 @@ export function Input({
   );
 }
 
-export function Select({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select className={cn(base, "cursor-pointer pr-8", className)} {...props}>
-      {children}
-    </select>
-  );
-}
+/** Our own dropdown, same API as <select>: see ./select.tsx. */
+export { Select } from "./select";
 
 export function Textarea({ className, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
