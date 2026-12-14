@@ -2,13 +2,13 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, CheckCircle2, ChevronDown, ChevronRight, Columns3, Download, ExternalLink,
-  Maximize2, Minimize2, Paperclip, RefreshCw, RotateCcw,
+  ArrowDown, ArrowUp, ChevronDown, ChevronRight, Columns3, Download, ExternalLink,
+  Maximize2, Minimize2, Paperclip, RotateCcw,
 } from "lucide-react";
 import type { PaymentRequest } from "@/lib/types";
 import type { Locale } from "@/lib/i18n";
 import { cn, formatDate, monthLabel, rupiah } from "@/lib/utils";
-import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL, eligibleForSheet } from "@/lib/payment-request";
+import { APPROVAL_LABEL, DEPT_LABEL, FLOW_LABEL, KIND_LABEL } from "@/lib/payment-request";
 import { useLocale } from "@/components/layout/locale-context";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
@@ -28,7 +28,7 @@ import type { PaymentFileLinks } from "./payment-view";
 const STR = {
   id: {
     group: "Kelompokkan", groupNone: "Tanpa kelompok",
-    groupBy: { dept: "Departemen", kind: "Jenis", requester: "Pengaju", month: "Bulan pengajuan", flow: "Jalur", sheet: "Status sheet" },
+    groupBy: { dept: "Departemen", kind: "Jenis", requester: "Pengaju", month: "Bulan pengajuan", flow: "Jalur" },
     columns: "Kolom", reset: "Atur ulang tampilan",
     full: "Layar penuh", exitFull: "Keluar layar penuh",
     download: "Unduh .xlsx",
@@ -36,8 +36,7 @@ const STR = {
     cells: (n: number) => `${n} sel dipilih`, sum: "Jumlah", avg: "Rata-rata", count: "Isi",
     copied: (n: number) => `${n} sel disalin, siap ditempel ke Excel`,
     hint: "Klik sel · Shift untuk blok · ⌘/Ctrl+C salin · Enter buka detail",
-    open: "Buka detail", retry: "Kirim ulang ke sheet",
-    synced: "Masuk sheet", failed: "Belum masuk sheet", noApproval: "Tanpa persetujuan",
+    open: "Buka detail", noApproval: "Tanpa persetujuan",
     sortAsc: "Urutkan naik", sortDesc: "Urutkan turun",
     resize: "Ubah lebar kolom",
     grid: "Tabel pengajuan pembayaran",
@@ -46,7 +45,7 @@ const STR = {
   },
   en: {
     group: "Group", groupNone: "No grouping",
-    groupBy: { dept: "Department", kind: "Type", requester: "Requester", month: "Month submitted", flow: "Flow", sheet: "Sheet status" },
+    groupBy: { dept: "Department", kind: "Type", requester: "Requester", month: "Month submitted", flow: "Flow" },
     columns: "Columns", reset: "Reset layout",
     full: "Full screen", exitFull: "Exit full screen",
     download: "Download .xlsx",
@@ -54,8 +53,7 @@ const STR = {
     cells: (n: number) => `${n} cells selected`, sum: "Sum", avg: "Average", count: "Count",
     copied: (n: number) => `${n} cells copied, ready to paste into Excel`,
     hint: "Click a cell · Shift for a range · ⌘/Ctrl+C copy · Enter opens details",
-    open: "Open details", retry: "Resend to sheet",
-    synced: "In sheet", failed: "Not in sheet", noApproval: "No approval",
+    open: "Open details", noApproval: "No approval",
     sortAsc: "Sort ascending", sortDesc: "Sort descending",
     resize: "Resize column",
     grid: "Payment requests table",
@@ -67,7 +65,7 @@ const STR = {
 type GroupKey = "none" | keyof (typeof STR)["id"]["groupBy"];
 type ColKey =
   | "submitted" | "invoiceDate" | "description" | "vendor" | "requester" | "dept" | "kind"
-  | "flow" | "approval" | "amount" | "due" | "sheet" | "files" | "notes";
+  | "flow" | "approval" | "amount" | "due" | "files" | "notes";
 
 interface Ctx {
   locale: Locale;
@@ -91,8 +89,6 @@ const kindText = (r: PaymentRequest, l: Locale) =>
   KIND_LABEL[l][r.kind] + (r.kind === "other" && r.kindOther ? `: ${r.kindOther}` : "");
 const approvalText = (r: PaymentRequest, c: Ctx) =>
   r.flow === "dinas" ? APPROVAL_LABEL[c.locale][r.approvalStatus] : c.t.noApproval;
-const sheetText = (r: PaymentRequest, c: Ctx) =>
-  !eligibleForSheet(r) ? "" : r.sheetStatus === "synced" ? c.t.synced : c.t.failed;
 /** The WITA month (YYYY-MM) a request was submitted in. */
 const witaMonth = (iso: string) => new Date(new Date(iso).getTime() + 8 * 3600_000).toISOString().slice(0, 7);
 
@@ -117,8 +113,6 @@ const COLS: Col[] = [
     value: (r, c) => FLOW_LABEL[c.locale][r.flow], text: (r, c) => FLOW_LABEL[c.locale][r.flow] },
   { key: "approval", label: { id: "Persetujuan", en: "Approval" }, width: 150,
     value: (r, c) => approvalText(r, c), text: (r, c) => approvalText(r, c) },
-  { key: "sheet", label: { id: "Google Sheet", en: "Google Sheet" }, width: 160,
-    value: (r, c) => sheetText(r, c), text: (r, c) => sheetText(r, c) },
   { key: "due", label: { id: "Jatuh tempo", en: "Due date" }, width: 112,
     value: (r) => r.dueDate ?? "", text: (r) => dmy(r.dueDate) },
   { key: "files", label: { id: "Lampiran", en: "Attachments" }, width: 104,
@@ -151,7 +145,7 @@ function readPrefs(): Prefs {
     return {
       hidden: (p.hidden ?? DEFAULT_PREFS.hidden).filter((k) => k in COL_BY_KEY),
       widths: p.widths ?? {},
-      group: p.group ?? "none",
+      group: p.group && (p.group === "none" || p.group in STR.id.groupBy) ? p.group : "none",
       sort: p.sort && p.sort.key in COL_BY_KEY ? p.sort : DEFAULT_PREFS.sort,
     };
   } catch {
@@ -170,18 +164,12 @@ interface Pos { r: number; c: number }
 export function PaymentGrid({
   rows,
   fileLinks,
-  canManage,
-  busyId,
   onOpen,
-  onRetry,
   onDownload,
 }: {
   rows: PaymentRequest[];
   fileLinks: PaymentFileLinks;
-  canManage: boolean;
-  busyId: string | null;
   onOpen: (id: string) => void;
-  onRetry: (r: PaymentRequest) => void;
   onDownload: () => void;
 }) {
   const locale = useLocale();
@@ -248,10 +236,6 @@ export function PaymentGrid({
         case "kind": return [r.kind, KIND_LABEL[locale][r.kind]];
         case "requester": return [r.requesterName, r.requesterName];
         case "flow": return [r.flow, FLOW_LABEL[locale][r.flow]];
-        case "sheet": {
-          const s = sheetText(r, ctx) || t.noApproval;
-          return [s, s];
-        }
         case "month": {
           const m = witaMonth(r.submittedAt);
           return [m, monthLabel(m, locale)];
@@ -447,7 +431,9 @@ export function PaymentGrid({
   const frozenStyle = (i: number): React.CSSProperties | undefined => (lefts[i] >= 0 ? { left: lefts[i] } : undefined);
 
   return (
-    <div className={cn("flex flex-col gap-2", full && "fixed inset-0 z-50 bg-cream p-3 sm:p-4")}>
+    // contain: inline-size keeps the wide table from stretching the app shell
+    // (its content column has no min-width: 0); the grid scrolls sideways instead.
+    <div className={cn("flex w-full min-w-0 flex-col gap-2 [contain:inline-size]", full && "fixed inset-0 z-50 bg-cream p-3 sm:p-4")}>
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-xs font-medium text-muted">
@@ -508,11 +494,11 @@ export function PaymentGrid({
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" className="h-9" onClick={() => setFull((f) => !f)} aria-pressed={full}>
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setFull((f) => !f)} aria-pressed={full} aria-label={full ? t.exitFull : t.full}>
             {full ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
             <span className="hidden sm:inline">{full ? t.exitFull : t.full}</span>
           </Button>
-          <Button variant="outline" size="sm" className="h-9" onClick={onDownload}>
+          <Button variant="outline" size="sm" className="h-9" onClick={onDownload} aria-label={t.download}>
             <Download className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">{t.download}</span>
           </Button>
         </div>
@@ -625,12 +611,9 @@ export function PaymentGrid({
                     lefts={lefts}
                     frozenN={frozenN}
                     ctx={ctx}
-                    canManage={canManage}
-                    busy={busyId === it.r.id}
                     sel={range && it.idx >= range.r0 && it.idx <= range.r1 ? range : null}
                     focusC={focus && focus.r === it.idx ? focus.c : -1}
                     onOpen={onOpen}
-                    onRetry={onRetry}
                   />
                 ),
               )}
@@ -719,12 +702,9 @@ const GridRow = memo(function GridRow({
   lefts,
   frozenN,
   ctx,
-  canManage,
-  busy,
   sel,
   focusC,
   onOpen,
-  onRetry,
 }: {
   r: PaymentRequest;
   n: number;
@@ -733,12 +713,9 @@ const GridRow = memo(function GridRow({
   lefts: number[];
   frozenN: number;
   ctx: Ctx;
-  canManage: boolean;
-  busy: boolean;
   sel: { r0: number; r1: number; c0: number; c1: number } | null;
   focusC: number;
   onOpen: (id: string) => void;
-  onRetry: (r: PaymentRequest) => void;
 }) {
   const { t, locale } = ctx;
   return (
@@ -781,7 +758,7 @@ const GridRow = memo(function GridRow({
               isFocus && "outline outline-2 -outline-offset-2 outline-forest-600",
             )}
           >
-            <CellBody col={c.key} r={r} ctx={ctx} canManage={canManage} busy={busy} onRetry={onRetry} locale={locale} />
+            <CellBody col={c.key} r={r} ctx={ctx} locale={locale} />
           </td>
         );
       })}
@@ -793,17 +770,11 @@ function CellBody({
   col,
   r,
   ctx,
-  canManage,
-  busy,
-  onRetry,
   locale,
 }: {
   col: ColKey;
   r: PaymentRequest;
   ctx: Ctx;
-  canManage: boolean;
-  busy: boolean;
-  onRetry: (r: PaymentRequest) => void;
   locale: Locale;
 }) {
   const { t } = ctx;
@@ -817,31 +788,6 @@ function CellBody({
       return <Pill tone={r.approvalStatus}>{APPROVAL_LABEL[locale][r.approvalStatus]}</Pill>;
     case "flow":
       return <span className="text-muted">{FLOW_LABEL[locale][r.flow]}</span>;
-    case "sheet":
-      if (!eligibleForSheet(r)) return <span className="text-faint">{t.empty}</span>;
-      if (r.sheetStatus === "synced")
-        return (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-forest-700">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {t.synced}
-          </span>
-        );
-      return (
-        <span className="inline-flex items-center gap-1.5">
-          <span className="text-xs font-medium text-clay">{t.failed}</span>
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => onRetry(r)}
-              disabled={busy}
-              title={r.sheetError ?? t.retry}
-              aria-label={t.retry}
-              className="cursor-pointer rounded-md p-0.5 text-muted transition-colors hover:bg-sand hover:text-ink disabled:opacity-50"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", busy && "animate-spin")} aria-hidden />
-            </button>
-          )}
-        </span>
-      );
     case "files": {
       const links = ctx.links[r.id]?.invoices ?? [];
       if (!links.length) return <span className="text-faint">{t.empty}</span>;

@@ -471,10 +471,7 @@ export function PaymentView({
         <PaymentGrid
           rows={filtered}
           fileLinks={fileLinks}
-          canManage={canManage}
-          busyId={busyId}
           onOpen={setSelectedId}
-          onRetry={retry}
           onDownload={() => setExportOpen(true)}
         />
       ) : filtered.length === 0 ? (
