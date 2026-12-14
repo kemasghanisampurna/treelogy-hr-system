@@ -191,11 +191,23 @@ impl Db {
     ///
     /// Returns [`sqlx::Error`] for connection failures and database errors.
     pub async fn system(&self, sql: &'static str, args: &Value) -> Result<Bytes, sqlx::Error> {
-        let text: Option<String> = sqlx::query_scalar(sql)
-            .persistent(false)
-            .bind(Json(args))
+        // Always the simple query protocol, whatever `DB_SINGLE_ROUND_TRIP` says.
+        // Behind the transaction-mode pooler the prepared path sends its Parse
+        // and its Bind/Execute as two transactions, which may land on different
+        // server connections: the Bind then runs whatever unnamed statement
+        // another client left there (seen in production: clock-reminders got an
+        // `hris__api` reply). User calls share one statement text, so a swap
+        // there goes unnoticed; job statements differ, so it does not.
+        let Some(literal) = quote(&args.to_string()) else {
+            return Err(sqlx::Error::Protocol("argument contains a NUL byte".to_owned()));
+        };
+        let statement = sql.replace("$1", &format!("{literal}::jsonb"));
+        // Audited: `sql` is a constant; the only dynamic part is the dollar-quoted
+        // literal built by `quote`, which its own content cannot terminate.
+        let text: Option<String> = sqlx::raw_sql(AssertSqlSafe(statement))
             .fetch_one(&self.pool)
-            .await?;
+            .await?
+            .try_get(0)?;
         Ok(text.map_or_else(|| Bytes::from_static(b"null"), Bytes::from))
     }
 

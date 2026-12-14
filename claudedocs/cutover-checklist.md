@@ -56,45 +56,43 @@ Aplikasi VPS sendiri tidak memanggil Vercel. Yang masih bergantung ke Vercel (di
 - **Alamat yang dihafal pengguna / PWA terpasang:** `treelogy-hr-system.vercel.app` (tidak ada
   domain kustom).
 
-### C1. Sebelum hari H
-1. [ ] Isi `vps-api.env` dan `vps-web.env`:
-       - `deploy/env.sh keys` membuat kunci VAPID baru dan `FILE_LINK_SECRET`.
-       - `SUPABASE_SERVICE_ROLE_KEY` diambil dari Supabase.
-       - `OMNICHANNEL_TRACKING_SECRET` **diambil dari Vercel sebelum project dihapus**, atau dari
-         server omnichannel.
-2. [ ] `deploy/env.sh push`, lalu **catat waktunya** (batas pembersihan push di C2), dan
-       `deploy/env.sh check`.
-3. [ ] Uji penerimaan (bagian A), termasuk push, e-mail lupa sandi, dan WA blast di VPS.
-
-### C2. Hari H (berurutan, ±15 menit)
-1. [ ] Terapkan migrasi `supabase/migrations/0107z_schema_push_outbox.sql`.
-2. [ ] Hentikan job pg_cron yang memanggil Vercel:
-       ```sql
-       select cron.unschedule(1); -- clock-reminders
-       select cron.unschedule(3); -- holiday-greetings
-       select cron.unschedule(4); -- wa-blast-worker
-       ```
-3. [ ] Di `/etc/treelogy-hris/api.env` set `JOBS_ENABLED=true`, restart API, lalu pantau
-       `journalctl -u treelogy-hris-api -f`.
-4. [ ] Hapus langganan push lama dari domain Vercel:
-       ```sql
-       delete from public.push_subscriptions where created_at < '<waktu dari C1 langkah 2>';
-       ```
-5. [ ] Umumkan alamat baru. Karyawan membuka https://hris.treelogy-services.my.id, login, menekan
-       "aktifkan notifikasi" sekali, dan memasang ulang aplikasi (PWA) dari alamat baru.
-6. [ ] Di Vercel, **Pause** project (Settings → General) agar versi lama tidak bisa dipakai lagi.
+### C1–C2. Dikerjakan 14 Des 2026 (08:00–08:25 UTC)
+- [x] Env lengkap di `/etc/treelogy-hris/{api,web}.env`:
+      - Kunci VAPID dan `FILE_LINK_SECRET` dibuat baru.
+      - `OMNICHANNEL_TRACKING_SECRET` = `MANUAL_TRACKING_SECRET` milik layanan omnichannel
+        (`/etc/treelogy/env`).
+      - Service key diambil dari `.env.local` proyek Next.
+- [x] Langganan push lama (28) dicadangkan ke `hris.cutover_backup_push_subscriptions`, lalu
+      dihapus. Karyawan mengaktifkan notifikasi lagi di domain baru.
+- [x] pg_cron 1/3/4 dihentikan; perintahnya dicadangkan di `hris.cutover_backup_cron`.
+- [x] Migrasi `0107z_schema_push_outbox` diterapkan.
+- [x] `JOBS_ENABLED=true`. Job pengingat absen sempat gagal karena statement tertukar di pooler;
+      sudah diperbaiki (`Db::system` kini memakai protokol simple query).
+- [x] Vercel:
+      - Produksi diganti situs pengalih: semua alamat diarahkan (307) ke
+        https://hris.treelogy-services.my.id.
+      - `/sw.js` diganti service worker yang melepas dirinya sendiri, untuk PWA lama.
+      - Cron Vercel tidak ada lagi di deployment ini.
+      - Sambungan GitHub diputus, jadi push ke `main` tidak men-deploy apa pun.
+- [x] Mesin ingest ulasan Tokopedia: tidak aktif sejak 24 Agu 2026, tidak ada yang perlu dimatikan.
+- [ ] Supabase → Authentication → URL Configuration: ganti Site URL ke domain VPS (manual,
+      lewat dashboard).
 
 ### C3. Setelah 1–2 minggu stabil
 1. [ ] Hapus project Vercel. Ini juga memutus deploy otomatis dari GitHub `main`.
 2. [ ] Opsional: gabungkan branch `rewrite/astro-rust` ke `main`, karena kode Next tidak dipakai lagi.
 
-## D. Rollback
-- **Sebelum project Vercel dihapus:**
-  - Unpause project.
-  - Set `JOBS_ENABLED=false`.
-  - Jadwalkan ulang pg_cron 1/3/4 dengan perintah yang sama seperti di migrasi 0087/0088.
-  - Datanya sama, jadi tidak ada migrasi balik.
-- **Binary API:** `deploy.sh` menyimpan `.prev` (lihat output health di akhir deploy).
+## D. Rollback (selama project Vercel belum dihapus)
+- **App Next:**
+  - Di Vercel → Deployments, *Promote to Production* deployment Next terakhir (sebelum 14 Des).
+  - Sambungkan ulang Git (Settings → Git).
+- **Job:**
+  - `JOBS_ENABLED=false`.
+  - Jadwalkan ulang dari `hris.cutover_backup_cron`
+    (`select cron.schedule(jobname, schedule, command) from hris.cutover_backup_cron`).
+- **Push:** isi ulang langganan dari `hris.cutover_backup_push_subscriptions`. Langganan ini hanya
+  berguna dengan kunci VAPID lama di Vercel.
+- **Binary API:** `deploy.sh` menyimpan `.prev`.
 
 ## E. Celah paritas
 Ditutup 14 Des 2026:
