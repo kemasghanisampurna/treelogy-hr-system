@@ -75,8 +75,10 @@ const MAX_ALTERNATES: usize = 5;
 /// Recommendations listed for a manual pick.
 const MAX_SUGGESTIONS: usize = 6;
 
-/// Most label pages matched in one request.
-const MAX_MATCH_INPUTS: usize = 300;
+/// Most label pages matched in one request. Matching runs in memory against
+/// the cached order pool (a few ms per label), and repeat-buyer spreading needs
+/// the whole batch at once, so a large batch is one request, not chunks.
+const MAX_MATCH_INPUTS: usize = 5000;
 
 /// A pool anchor date this close to today is always trusted.
 const ANCHOR_NEAR_DAYS: f64 = 30.0;

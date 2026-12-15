@@ -12,7 +12,11 @@
     "preview": "astro preview",
     "astro": "astro",
     "check": "astro check",
-    "start": "node ./dist/server/entry.mjs"
+    "start": "node ./dist/server/entry.mjs",
+    "vendor": "node scripts/copy-vendor-assets.mjs",
+    "predev": "node scripts/copy-vendor-assets.mjs",
+    "prebuild": "node scripts/copy-vendor-assets.mjs",
+    "postinstall": "node scripts/copy-vendor-assets.mjs"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.14",

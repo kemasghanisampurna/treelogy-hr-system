@@ -273,6 +273,83 @@ const TEXT_LANE_CONCURRENCY = 3;
 /** Berapa halaman awal yang barcodenya tetap dibaca sebagai uji petik pada
  *  berkas digital — lihat alasannya di `extractPdf`. */
 const SPOT_CHECK_PAGES = 5;
+/** Ukuran potongan saat PDF dibaca langsung dari berkasnya (lihat `openPdf`). */
+const RANGE_CHUNK = 1024 * 1024;
+/** Di atas ukuran ini PDF dibuka per potongan alih-alih dimuat utuh ke memori. */
+const RANGE_FROM_BYTES = 8 * 1024 * 1024;
+/** Berkas sekecil ini tidak perlu dibagi ke beberapa worker: membuka dokumen
+ *  kedua lebih mahal daripada halaman yang dihematnya. */
+const PARALLEL_FROM_PAGES = 24;
+
+/** Perangkat bermemori kecil (ponsel): lebih sedikit worker dan jalur render. */
+function isConstrainedDevice(): boolean {
+  const nav = navigator as Navigator & { deviceMemory?: number; userAgentData?: { mobile?: boolean } };
+  const mobile = nav.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent);
+  return mobile || (nav.deviceMemory !== undefined && nav.deviceMemory <= 4);
+}
+
+/**
+ * Berapa dokumen pdf.js dibuka bersamaan untuk satu berkas. Tiap dokumen punya
+ * worker (thread) sendiri, jadi halaman yang dibagi ke N dokumen dibaca di N
+ * inti CPU sekaligus — pembacaan lapisan teks dan barcode tidak lagi antre di
+ * satu thread.
+ */
+function workerCountFor(pages: number): number {
+  if (pages < PARALLEL_FROM_PAGES) return 1;
+  const cores = Math.max(1, (navigator.hardwareConcurrency || 2) - 1);
+  return Math.max(1, Math.min(isConstrainedDevice() ? 2 : 4, cores, Math.ceil(pages / PARALLEL_FROM_PAGES)));
+}
+
+/**
+ * Buka PDF dari berkas di perangkat.
+ *
+ * Berkas besar TIDAK dimuat utuh ke memori: worker pdf.js meminta potongan
+ * byte yang ia butuhkan (1 MB sekali minta) dan hanya potongan itu yang dibaca
+ * dari disk lewat `File.slice`. Pemakaian memori jadi tidak bergantung pada
+ * ukuran berkas — PDF ratusan MB berisi ribuan label tetap bisa dibuka di
+ * ponsel, dan beberapa dokumen dari berkas yang sama bisa dibuka sekaligus
+ * tanpa menggandakan isinya.
+ */
+async function openPdf(pdfjs: any, file: File): Promise<any> {
+  if (file.size <= RANGE_FROM_BYTES) {
+    return pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  }
+  const head = new Uint8Array(await file.slice(0, RANGE_CHUNK).arrayBuffer());
+  const transport = new pdfjs.PDFDataRangeTransport(file.size, head);
+  transport.requestDataRange = (begin: number, end: number) => {
+    file
+      .slice(begin, end)
+      .arrayBuffer()
+      .then((buf) => transport.onDataRange(begin, new Uint8Array(buf)))
+      .catch(() => transport.abort());
+  };
+  return pdfjs.getDocument({
+    range: transport,
+    length: file.size,
+    rangeChunkSize: RANGE_CHUNK,
+    // Hanya potongan yang dibutuhkan halaman yang sedang dibaca; jangan
+    // menarik seluruh berkas di latar belakang.
+    disableAutoFetch: true,
+    disableStream: true,
+  }).promise;
+}
+
+/** Tutup dokumen pdf.js tanpa melempar. */
+async function closePdf(doc: any): Promise<void> {
+  try {
+    if (doc && typeof doc.destroy === "function") await doc.destroy();
+  } catch {
+    /* abaikan */
+  }
+}
+
+/** Bagi `items` menjadi `n` potongan berurutan yang sama besar. */
+function splitEven<T>(items: T[], n: number): T[][] {
+  const out: T[][] = [];
+  const size = Math.ceil(items.length / n);
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
 
 /* ══════════════════════ util barcode ══════════════════════ */
 
@@ -812,7 +889,7 @@ async function extractPdf(
   diag: Diagnostic[],
 ): Promise<FileResult> {
   const pdfjs = await getPdfjs();
-  const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const pdf = await openPdf(pdfjs, file);
   const total: number = pdf.numPages;
   if (!total) throw new Error("pdf_no_pages");
   const visuals: PageVisual[] = new Array(total);
@@ -823,6 +900,8 @@ async function extractPdf(
   /** Berapa halaman uji petik yang barcodenya cocok dengan teks PDF-nya. */
   let spotAgree = 0;
   let spotChecked = 0;
+  /** Berapa halaman uji petik yang barcodenya terbaca sama sekali. */
+  let spotFound = 0;
   // Lapisan glyph: bentuk digit dipelajari dari nomor resi SEMUA halaman berkas
   // ini, jadi masker tiap halaman baru dibaca setelah semuanya selesai.
   const digitModel = createDigitModel();
@@ -832,8 +911,8 @@ async function extractPdf(
    * Proses satu halaman. `verifyBarcode` menentukan apakah halaman ini dirender
    * pada resolusi barcode — bagian termahal dari seluruh proses.
    */
-  const handlePage = async (n: number, verifyBarcode: boolean) => {
-    const page = await pdf.getPage(n);
+  const handlePage = async (doc: any, n: number, verifyBarcode: boolean) => {
+    const page = await doc.getPage(n);
     const globalPage = startPage + n - 1;
     const origin = { file: file.name, pageInFile: n };
 
@@ -882,6 +961,7 @@ async function extractPdf(
         }
         if (textTracking) {
           spotChecked++;
+          if (barcodes.length) spotFound++;
           if (barcodes.includes(textTracking)) spotAgree++;
         }
       }
@@ -941,9 +1021,9 @@ async function extractPdf(
   /** Halaman yang gagal dibaca; dicatat agar tetap muncul dan bisa diperiksa. */
   const brokenPages: number[] = [];
 
-  const safeHandlePage = async (n: number, verifyBarcode: boolean) => {
+  const safeHandlePage = async (doc: any, n: number, verifyBarcode: boolean) => {
     try {
-      await handlePage(n, verifyBarcode);
+      await handlePage(doc, n, verifyBarcode);
     } catch (e) {
       // Satu halaman rusak tidak boleh membatalkan berkas berisi ratusan
       // halaman lain. Halaman itu tetap muncul sebagai kartu kosong yang
@@ -963,15 +1043,33 @@ async function extractPdf(
     }
   };
 
+  /** Dokumen tambahan (worker lain) untuk berkas besar; ditutup di akhir. */
+  const extraDocs: any[] = [];
   try {
     const pages = Array.from({ length: total }, (_, i) => i + 1);
     const head = pages.slice(0, SPOT_CHECK_PAGES);
     const tail = pages.slice(SPOT_CHECK_PAGES);
 
+    // Worker tambahan dibuka SEMENTARA uji petik berjalan, supaya waktunya
+    // tidak ditunggu. Gagal membuka satu worker tambahan tidak apa-apa —
+    // halamannya tetap dibaca oleh worker yang ada.
+    const wanted = workerCountFor(tail.length) - 1;
+    const opening = Promise.all(
+      Array.from({ length: wanted }, () =>
+        openPdf(pdfjs, file).then(
+          (doc) => {
+            extraDocs.push(doc);
+          },
+          () => undefined,
+        ),
+      ),
+    );
+
     // Gelombang pertama selalu memverifikasi barcode — dan dijalankan satu per
     // satu, karena render 400 dpi adalah puncak pemakaian memori. Di ponsel,
     // tiga render sekaligus cukup untuk membuat halaman dihentikan browser.
-    await mapLimit(head, 1, (n) => safeHandlePage(n, true));
+    await mapLimit(head, 1, (n) => safeHandlePage(pdf, n, true));
+    await opening;
 
     /**
      * Kalau setiap halaman uji petik menunjukkan barcode yang sama persis dengan
@@ -981,18 +1079,41 @@ async function extractPdf(
      * memang ditulis ke dalam PDF. Begitu ada SATU saja yang tidak cocok,
      * seluruh sisa berkas diverifikasi seperti semula.
      */
-    const trustText = spotChecked > 0 && spotAgree === spotChecked;
-    await mapLimit(tail, TEXT_LANE_CONCURRENCY, (n) => safeHandlePage(n, !trustText));
+    // Barcode yang TIDAK terbaca sama sekali di semua halaman uji petik (bukan
+    // terbaca tapi berbeda) berarti tata letak label ini tidak punya barcode di
+    // tempat yang bisa dipindai: merender ratusan halaman lagi pada 400 dpi
+    // hanya akan menemukan kekosongan yang sama, sementara nomor di lapisan
+    // teksnya tetap huruf digital yang eksak. Halaman tanpa nomor di teksnya
+    // tetap dipindai barcodenya (lihat `handlePage`).
+    const trustText = spotChecked > 0 && (spotAgree === spotChecked || spotFound === 0);
+
+    // Sisa halaman dibagi rata, berurutan, ke semua dokumen: tiap worker
+    // membaca wilayah berkasnya sendiri, jadi potongan byte yang ia minta
+    // tidak tumpang-tindih dengan worker lain. Saat barcode harus dirender
+    // untuk SETIAP halaman (render 400 dpi di main thread), jumlah render yang
+    // berjalan bersamaan tetap dibatasi seperti semula.
+    const docs = [pdf, ...extraDocs];
+    const constrained = isConstrainedDevice();
+    const lanesTotal = trustText
+      ? constrained
+        ? 4
+        : TEXT_LANE_CONCURRENCY * docs.length
+      : constrained
+        ? 2
+        : TEXT_LANE_CONCURRENCY;
+    const lanesPerDoc = Math.max(1, Math.floor(lanesTotal / docs.length));
+    const shares = splitEven(tail, docs.length);
+    await Promise.all(
+      shares.map((share, k) => mapLimit(share, lanesPerDoc, (n) => safeHandlePage(docs[k], n, !trustText))),
+    );
   } catch (e) {
     // Dokumen hanya ditutup saat gagal; kalau sukses ia tetap dibuka supaya
     // pratinjau bisa dirender belakangan (ditutup lewat images.dispose()).
-    try {
-      if (typeof pdf.destroy === "function") await pdf.destroy();
-    } catch {
-      /* abaikan */
-    }
+    await Promise.all([pdf, ...extraDocs].map(closePdf));
     throw e;
   }
+  // Worker tambahan hanya untuk membaca; pratinjau cukup dari dokumen pertama.
+  await Promise.all(extraDocs.map(closePdf));
 
   // Semua halaman gagal → berkas ini memang tidak terbaca di perangkat ini.
   // Dilempar supaya pemanggilnya bisa mencoba jalan kedua (baca di server).
@@ -1064,6 +1185,8 @@ async function extractImage(
  *  6MB ditolak). Di bawah ambang ini berkas dikirim langsung; di atasnya lewat
  *  bucket singgah, yang tidak punya batas tersebut. */
 const DIRECT_BODY_LIMIT = 4 * 1024 * 1024;
+/** Batas unggah ke bucket singgah (lihat `MAX_FILE_BYTES` di API). */
+const SERVER_FALLBACK_MAX = 25 * 1024 * 1024;
 
 async function extractPdfOnServer(
   file: File,
@@ -1072,6 +1195,12 @@ async function extractPdfOnServer(
   meta: { file: string; fileIndex?: number; fileCount?: number },
 ): Promise<FileResult> {
   onProgress?.({ stage: "server", ...meta });
+  if (file.size > SERVER_FALLBACK_MAX) {
+    const mb = Math.round(file.size / (1024 * 1024));
+    throw new Error(
+      `file_too_large — berkas ${mb} MB melebihi batas baca di server (25 MB). Buka di Chrome/Edge versi terbaru agar dibaca di perangkat, atau pecah PDF-nya.`,
+    );
+  }
 
   let res: Response;
   if (file.size <= DIRECT_BODY_LIMIT) {

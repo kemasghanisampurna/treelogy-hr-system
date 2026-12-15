@@ -31,7 +31,9 @@ say "Building the API for $TARGET"
 BIN="$ROOT/backend/target/$TARGET/release/treelogy-hris-api"
 
 say "Building the web app"
-(cd "$ROOT/web" && rm -rf dist && npx astro build)
+(cd "$ROOT/web" && rm -rf dist && node scripts/copy-vendor-assets.mjs && npx astro build)
+# The pdf.js worker and the zxing wasm must be in the build (Receipt Sales reads PDFs on the device).
+test -s "$ROOT/web/dist/client/pdf.worker.min.mjs" && test -s "$ROOT/web/dist/client/zxing_reader.wasm" || { echo "vendor assets missing from the build" >&2; exit 1; }
 # Pre-compressed copies for nginx's gzip_static.
 find "$ROOT/web/dist/client/_astro" -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) -exec gzip -9 -k -f {} +
 
