@@ -16,6 +16,7 @@ import { Logo } from "./Logo";
 export interface ShellUser {
   name: string;
   roleName: string;
+  avatarPath?: string | null;
 }
 
 /** Whether a menu item is the page being shown (or one of its sub-pages). */
@@ -83,7 +84,7 @@ export function Sidebar({
       </div>
       <div className="border-t border-forest-700/50 p-3">
         <div className="flex items-center gap-3 rounded-xl px-2 py-2">
-          <Avatar name={user.name} size="sm" />
+          <Avatar name={user.name} photo={user.avatarPath} size="sm" me />
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate text-sm font-medium text-cream">{user.name}</p>
             <p className="truncate text-xs text-forest-100/50">{user.roleName}</p>

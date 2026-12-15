@@ -31,6 +31,7 @@ use crate::{
 /// Operations of this module (migration 0102). A reply's `_status` becomes the HTTP status.
 pub static OPS: &[Op] = &[
     read("profile.page", "select hris.profile_page()"),
+    write("profile.set_avatar", "select hris.profile_set_avatar($1)"),
     read("notifications.page", "select hris.notifications_page()"),
     write("notifications.mark_read", "select hris.notifications_mark_read()"),
     read("org.page", "select hris.org_page()"),
@@ -129,6 +130,7 @@ mod tests {
     fn operations_exist() {
         for (name, write) in [
             ("profile.page", false),
+            ("profile.set_avatar", true),
             ("notifications.page", false),
             ("notifications.mark_read", true),
             ("org.page", false),

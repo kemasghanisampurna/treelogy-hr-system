@@ -574,9 +574,10 @@ async fn open_file(
     match state.storage.sign(&session.access_token, bucket.id, &path).await {
         Ok(Some(url)) => {
             let mut response = Redirect::to(&url).into_response();
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(redirect_cache(bucket.id)),
+            );
             response
         }
         Ok(None) => file_message(
@@ -589,6 +590,27 @@ async fn open_file(
             "Penyimpanan berkas sedang tidak bisa dihubungi",
             "Coba buka lagi sebentar lagi.",
         ),
+    }
+}
+
+/// `Cache-Control` of a file redirect.
+///
+/// Profile photos sit at a fresh path for every upload and appear many times on
+/// a page, so their redirect may be reused while the signed link (two minutes)
+/// still works. Every other file is signed anew on each open.
+///
+/// # Arguments
+///
+/// * `bucket` - Bucket id.
+///
+/// # Returns
+///
+/// The header value.
+fn redirect_cache(bucket: &str) -> &'static str {
+    if bucket == "avatars" {
+        "private, max-age=90"
+    } else {
+        "private, no-store"
     }
 }
 

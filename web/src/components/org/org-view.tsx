@@ -21,6 +21,7 @@ import type { Locale } from "@/lib/i18n";
 import { TEAM_META, TEAMS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
+import { PersonCard } from "@/components/org/person-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
@@ -157,6 +158,10 @@ export function OrgView({ initial, canManage = false }: { initial: Employee[]; c
   const [base, setBase] = useState<Draft[]>(initial);
   const [draft, setDraft] = useState<Draft[]>(() => clone(initial));
   const [editing, setEditing] = useState<Draft | null>(null);
+  const [viewing, setViewing] = useState<Draft | null>(null);
+  // A drop ends with a click on the row it started from; ignore it.
+  const lastDrag = useRef(0);
+  const closeViewing = useCallback(() => setViewing(null), []);
   const [adding, setAdding] = useState<Team | null>(null);
   const [saving, setSaving] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -413,8 +418,14 @@ export function OrgView({ initial, canManage = false }: { initial: Employee[]; c
         }}
         onDragMove={({ delta }: DragMoveEvent) => setOffsetLeft(delta.x)}
         onDragOver={({ over }: DragOverEvent) => setOverId(over ? String(over.id) : null)}
-        onDragEnd={onDragEnd}
-        onDragCancel={resetDrag}
+        onDragEnd={(e) => {
+          lastDrag.current = Date.now();
+          onDragEnd(e);
+        }}
+        onDragCancel={() => {
+          lastDrag.current = Date.now();
+          resetDrag();
+        }}
       >
         <div className="grid gap-4 lg:grid-cols-2">
           {TEAMS.map((team) => {
@@ -448,7 +459,15 @@ export function OrgView({ initial, canManage = false }: { initial: Employee[]; c
                   ) : (
                     items.map((it) => (
                       <Fragment key={it.id}>
-                        <Row item={it} canManage={canManage} dragging={it.id === activeId} onEdit={setEditing} />
+                        <Row
+                          item={it}
+                          canManage={canManage}
+                          dragging={it.id === activeId}
+                          onEdit={setEditing}
+                          onView={(e) => {
+                            if (Date.now() - lastDrag.current > 300) setViewing(e);
+                          }}
+                        />
                         {projection && isActiveDivision && overId === it.id && (
                           <Indicator depth={projection.depth} />
                         )}
@@ -498,6 +517,15 @@ export function OrgView({ initial, canManage = false }: { initial: Employee[]; c
         </div>
       )}
 
+      <PersonCard
+        emp={viewing}
+        manager={viewing?.managerId ? (byId.get(viewing.managerId) ?? null) : null}
+        reports={viewing ? childrenOf(viewing.id).length : 0}
+        isHead={!!viewing && !parentValid(viewing) && childrenOf(viewing.id).length > 0}
+        locale={locale}
+        onClose={closeViewing}
+      />
+
       <Sheet open={!!editing} onClose={() => setEditing(null)} title={t.editSheetTitle} description={editing?.name ?? ""}>
         {editing && (
           <PositionForm
@@ -527,11 +555,13 @@ function Row({
   canManage,
   dragging,
   onEdit,
+  onView,
 }: {
   item: Flat;
   canManage: boolean;
   dragging: boolean;
   onEdit: (e: Draft) => void;
+  onView: (e: Draft) => void;
 }) {
   const { emp, depth, hasChildren } = item;
   // A division head only earns the badge if they actually have subordinates.
@@ -554,8 +584,21 @@ function Row({
         ref={canManage ? setRef : undefined}
         {...(canManage ? attributes : {})}
         {...(canManage ? listeners : {})}
+        onClick={() => onView(emp)}
+        {...(canManage
+          ? {}
+          : {
+              role: "button",
+              tabIndex: 0,
+              onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onView(emp);
+                }
+              },
+            })}
         className={cn(
-          "group flex items-center gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors",
+          "group flex cursor-pointer items-center gap-2 rounded-xl border border-transparent px-2 py-2 transition-colors",
           !canManage && "hover:bg-sand/60",
           canManage && (dragging ? "opacity-40" : "cursor-grab hover:border-line hover:bg-sand/60 active:cursor-grabbing"),
         )}
@@ -563,7 +606,7 @@ function Row({
         {canManage && (
           <GripVertical className="h-4 w-4 shrink-0 text-line transition-colors group-hover:text-faint" />
         )}
-        <Avatar name={emp.name || "?"} size="sm" />
+        <Avatar name={emp.name || "?"} photo={emp.avatarPath} size="sm" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <p className="truncate text-sm font-medium text-ink">{emp.name || t.unnamed}</p>
@@ -579,7 +622,10 @@ function Row({
         {canManage && (
           <button
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => onEdit(emp)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(emp);
+            }}
             className="shrink-0 rounded-lg p-1.5 text-faint transition-colors hover:bg-cream hover:text-ink"
             aria-label={t.setPositionAria(emp.name)}
           >
@@ -606,7 +652,7 @@ function OverlayCard({ emp, reports }: { emp: Draft; reports: number }) {
   return (
     <div className="flex cursor-grabbing items-center gap-2 rounded-xl border border-line bg-panel px-3 py-2 shadow-pop">
       <GripVertical className="h-4 w-4 shrink-0 text-faint" />
-      <Avatar name={emp.name || "?"} size="sm" />
+      <Avatar name={emp.name || "?"} photo={emp.avatarPath} size="sm" />
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-ink">{emp.name || t.unnamed}</p>
         <p className="truncate text-xs text-faint">
@@ -650,7 +696,7 @@ function PositionForm({
       className="space-y-4"
     >
       <div className="flex items-center gap-3 rounded-xl border border-line bg-sand px-3 py-2.5">
-        <Avatar name={emp.name || "?"} size="sm" />
+        <Avatar name={emp.name || "?"} photo={emp.avatarPath} size="sm" />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-ink">{emp.name || t.unnamed}</p>
           <p className="truncate text-xs text-faint">{emp.position}</p>

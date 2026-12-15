@@ -76,6 +76,7 @@ select jsonb_build_object(
   ),
   'employeeId', p.employee_id,
   'team', e.team,
+  'avatarPath', e.avatar_path,
   'isSuperAdmin', s.super
 )
 from (select coalesce(auth.jwt() ->> 'email', '') as email) as j

@@ -8,6 +8,8 @@ export interface Me {
   permissions: string[];
   employeeId: string | null;
   team: string | null;
+  /** Profile photo in the `avatars` bucket. */
+  avatarPath?: string | null;
   isSuperAdmin: boolean;
 }
 
@@ -233,6 +235,10 @@ export interface Employee {
   contractType?: ContractType;
   /** Upah per jam (Rp) — hanya dipakai saat contractType = 'parttime'. */
   hourlyRate?: number;
+  /** Foto profil di bucket `avatars` (migration 0112). */
+  avatarPath?: string | null;
+  /** Ulang tahun "MM-DD" (tanpa tahun), untuk kartu kenalan di Struktur Organisasi. */
+  birthDay?: string | null;
 }
 
 // ---- Rest of the Next.js app's types (src/lib/types.ts), for the remaining modules ----

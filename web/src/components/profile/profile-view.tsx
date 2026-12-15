@@ -3,6 +3,7 @@ import type { ContractType, Employee, EmployeeContract } from "@/lib/types";
 import { TEAM_META } from "@/lib/constants";
 import { cn, formatDate, rupiah } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
+import { AvatarUpload } from "@/components/profile/avatar-upload";
 import { ContractsCard } from "@/components/employees/contracts-card";
 import type { Locale } from "@/lib/i18n";
 
@@ -166,7 +167,11 @@ export function ProfileView({
       {/* Header */}
       <section className="card overflow-hidden">
         <div className="flex flex-col items-center gap-4 bg-bark px-6 py-7 text-center text-cream sm:flex-row sm:gap-5 sm:text-left">
-          <Avatar name={name} size="lg" className="h-20 w-20 shrink-0 text-2xl ring-4 ring-forest-700" />
+          {emp ? (
+            <AvatarUpload employeeId={emp.id} name={name} initialPath={emp.avatarPath ?? null} locale={locale} />
+          ) : (
+            <Avatar name={name} size="lg" className="h-20 w-20 shrink-0 text-2xl ring-4 ring-forest-700" />
+          )}
           <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold">{name}</h1>
             <p className="text-forest-100/80">{emp?.position ?? roleName}</p>

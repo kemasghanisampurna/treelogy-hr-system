@@ -55,6 +55,9 @@ const IMAGES_PDF: &[(&str, &str)] = &[
     ("application/pdf", "pdf"),
 ];
 
+/// Images only (profile photos).
+const IMAGES: &[(&str, &str)] = &[("image/jpeg", "jpg"), ("image/png", "png"), ("image/webp", "webp")];
+
 /// Images, PDF and office documents (the full list of the Next.js upload helper).
 const DOCUMENTS: &[(&str, &str)] = &[
     ("image/jpeg", "jpg"),
@@ -124,6 +127,11 @@ pub static BUCKETS: &[Bucket] = &[
         id: "company-documents",
         types: DOCUMENTS,
         folders: Folders::Named(&["files"]),
+    },
+    Bucket {
+        id: "avatars",
+        types: IMAGES,
+        folders: Folders::Uuid,
     },
     Bucket {
         id: "receipt-temp",

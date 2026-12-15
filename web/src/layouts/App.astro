@@ -32,7 +32,7 @@ const bottomItems = bottomNav(me.permissions);
 const current = items.find((item) => isActive(pathname, item.href));
 const extraTitles: Record<string, string> = { "/notifications": dict.notifications, "/profile": dict.profile };
 const title = Astro.props.title ?? (current ? navLabel(current, locale) : undefined) ?? extraTitles[pathname] ?? "Treelogy Workspace";
-const user = { name: me.name, roleName: me.roleName };
+const user = { name: me.name, roleName: me.roleName, avatarPath: me.avatarPath ?? null };
 // Same variable as the Next.js app; the push components read it from the DOM (see lib/push-key.ts).
 const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
 ---
@@ -92,7 +92,7 @@ const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
             aria-expanded="false"
             aria-label={dict.accountMenu}
           >
-            <Avatar name={user.name} size="sm" className="ring-0" />
+            <Avatar name={user.name} photo={user.avatarPath} size="sm" className="ring-0" me />
           </button>
           <div
             id="account-menu"
@@ -100,7 +100,7 @@ const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
             class="animate-menu absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-line bg-panel p-1.5 shadow-pop"
           >
             <div class="flex items-center gap-3 px-2.5 py-2">
-              <Avatar name={user.name} size="md" />
+              <Avatar name={user.name} photo={user.avatarPath} size="md" me />
               <div class="min-w-0">
                 <p class="truncate text-sm font-semibold text-ink">{user.name}</p>
                 <p class="truncate text-xs text-muted">{user.roleName}</p>
