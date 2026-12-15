@@ -284,7 +284,7 @@ export function EmployeesView({
   const [list, setList] = useState<Employee[]>(initial);
   const [q, setQ] = useState("");
   const [team, setTeam] = useState<"all" | Team>("all");
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("active");
   const [selected, setSelected] = useState<Employee | null>(null);
   const [editing, setEditing] = useState<Employee | null>(null);
   const [adding, setAdding] = useState(false);
@@ -383,24 +383,24 @@ export function EmployeesView({
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <FilterChip active={status === "all"} onClick={() => setStatus("all")}>
-          {t.filterAll(counts.all)}
-        </FilterChip>
         <FilterChip active={status === "active"} onClick={() => setStatus("active")}>
           {t.filterActive(counts.active)}
         </FilterChip>
         <FilterChip active={status === "inactive"} onClick={() => setStatus("inactive")}>
           {t.filterInactive(counts.inactive)}
         </FilterChip>
-        <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
-        <FilterChip active={team === "all"} onClick={() => setTeam("all")}>
-          {t.allTeams}
+        <FilterChip active={status === "all"} onClick={() => setStatus("all")}>
+          {t.filterAll(counts.all)}
         </FilterChip>
+        <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
         {TEAMS.map((tm) => (
           <FilterChip key={tm} active={team === tm} onClick={() => setTeam(tm)}>
             {TEAM_META[tm].label}
           </FilterChip>
         ))}
+        <FilterChip active={team === "all"} onClick={() => setTeam("all")}>
+          {t.allTeams}
+        </FilterChip>
       </div>
 
       {/* Desktop table */}
