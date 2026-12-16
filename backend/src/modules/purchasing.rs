@@ -82,7 +82,9 @@ pub fn routes() -> Router<AppState> {
 
 /// Where Finance's API listens and the key it expects.
 struct Finance {
+    /// Base URL of Finance's API, without a trailing slash.
     url: String,
+    /// The shared key sent as `x-internal-key`.
     key: String,
 }
 
