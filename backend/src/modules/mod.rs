@@ -17,6 +17,7 @@ pub mod payments;
 pub mod payroll;
 pub mod people;
 pub mod platform;
+pub mod purchasing;
 pub mod sales;
 pub mod schedule;
 
@@ -30,6 +31,7 @@ pub static OPS: &[&[Op]] = &[
     payroll::OPS,
     people::OPS,
     platform::OPS,
+    purchasing::OPS,
     sales::OPS,
     schedule::OPS,
 ];
@@ -49,6 +51,7 @@ pub fn routes() -> Router<AppState> {
         .merge(payroll::routes())
         .merge(people::routes())
         .merge(platform::routes())
+        .merge(purchasing::routes())
         .merge(sales::routes())
         .merge(schedule::routes())
 }

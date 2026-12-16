@@ -1,0 +1,26 @@
+---
+/**
+ * Permintaan Barang. One call to the Rust API, which asks Treelogy Finance for
+ * the item list and this employee's requests (backend/src/modules/purchasing.rs).
+ */
+import App from "@/layouts/App.astro";
+import PurchaseRequests, { type PurchaseRequestsData } from "@/islands/PurchaseRequests";
+import { backend } from "@/lib/api";
+import type { Locale } from "@/lib/i18n";
+
+const locale: Locale = Astro.cookies.get("locale")?.value === "en" ? "en" : "id";
+let initial: PurchaseRequestsData = { categories: [], items: [], requests: [] };
+try {
+  const response = await backend(Astro.locals.cookie, "/api/purchase-requests");
+  const body = (await response.json().catch(() => ({}))) as Partial<PurchaseRequestsData> & { error?: string };
+  initial = response.ok
+    ? { categories: body.categories ?? [], items: body.items ?? [], requests: body.requests ?? [] }
+    : { ...initial, error: body.error ?? "Permintaan barang sedang tidak bisa dibuka. Coba lagi sebentar." };
+} catch {
+  initial = { ...initial, error: "Permintaan barang sedang tidak bisa dibuka. Coba lagi sebentar." };
+}
+---
+
+<App>
+  <PurchaseRequests client:load locale={locale} initial={initial} />
+</App>

@@ -9,6 +9,7 @@ import {
   Mails,
   Network,
   Package,
+  PackagePlus,
   Plane,
   ReceiptText,
   ScanBarcode,
@@ -50,6 +51,7 @@ const ITEMS: Record<string, NavItem> = {
   "/documents": { href: "/documents", label: "Dokumen", labelEn: "Documents", icon: FolderOpen, perm: "documents.view" },
   "/letters": { href: "/letters", label: "Surat Keluar", labelEn: "Outgoing Letters", icon: Mails, perm: "letters.view" },
   "/payment-requests": { href: "/payment-requests", label: "Pengajuan Pembayaran", labelEn: "Payment Requests", icon: ReceiptText, perm: "payment.request" },
+  "/purchase-requests": { href: "/purchase-requests", label: "Permintaan Barang", labelEn: "Purchase Requests", icon: PackagePlus, perm: "dashboard.view" },
   "/travel": { href: "/travel", label: "Perjalanan Dinas", labelEn: "Business Travel", icon: Plane, perm: "travel.view" },
   "/receipt-sales": { href: "/receipt-sales", label: "Receipt Sales", labelEn: "Receipt Sales", icon: ScanBarcode, perm: "receipt.view" },
   // Blast WhatsApp sengaja TIDAK jadi menu: blast resi sudah ada di alur
@@ -87,6 +89,7 @@ export const PORTED = new Set<string>([
   "/inventory",
   "/receipt-sales",
   "/wa-blast",
+  "/purchase-requests",
 ]);
 
 /** Whether a page exists in this app. */
@@ -116,8 +119,8 @@ export function audienceFromPermissions(permissions: string[]): Audience {
 // Order by real-world usage frequency for each audience (Hick's Law + Serial Position:
 // most-used first = primacy; rarely-used config last).
 const ORDER: Record<Audience, string[]> = {
-  ops: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/employees", "/org-structure", "/shifts", "/holidays", "/travel", "/payment-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/access", "/super-admin"],
-  self: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/holidays", "/shifts", "/travel", "/payment-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/employees", "/org-structure", "/access", "/super-admin"],
+  ops: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/employees", "/org-structure", "/shifts", "/holidays", "/travel", "/payment-requests", "/purchase-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/access", "/super-admin"],
+  self: ["/dashboard", "/attendance", "/leave", "/overtime", "/payroll", "/holidays", "/shifts", "/travel", "/payment-requests", "/purchase-requests", "/receipt-sales", "/inventory", "/documents", "/letters", "/employees", "/org-structure", "/access", "/super-admin"],
 };
 
 // Most-frequent destinations for the mobile thumb-zone bar (4 = sweet spot).
