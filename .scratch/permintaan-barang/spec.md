@@ -14,3 +14,11 @@ Spec lengkap alur PR → PO → jurnal ada di repo Finance: `~/code/Finance-tree
 
 Env baru di `/etc/treelogy-hris/api.env`: `HRIS_SHARED_SECRET` (sama dengan Finance), `FINANCE_INTERNAL_URL` (opsional,
 default `http://127.0.0.1:3500`).
+
+## Tambahan 2026-12-16: tim factory melihat semua PR
+
+Permintaan pemilik: "untuk dashboard pr buka akses untuk semua orang factory juga", dengan pilihan **lihat semua PR perusahaan**.
+- Karyawan tim `factory` (dari `employees.team`, bukan dari peran) melihat semua PR perusahaan di halaman Permintaan Barang: pemohon, tim, barang, status, nomor PO, alasan tolak.
+- Tim lain tetap hanya melihat PR miliknya.
+- Membatalkan tetap hanya PR milik sendiri yang masih menunggu.
+- Ada saringan "Semua / Punya saya" untuk yang melihat semua.

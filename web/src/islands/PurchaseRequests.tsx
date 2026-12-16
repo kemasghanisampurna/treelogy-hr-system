@@ -17,6 +17,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ToastProvider, useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/api-error";
+import { TEAM_META } from "@/lib/constants";
 import { type ApiResult, callApi } from "@/lib/client";
 import type { Locale } from "@/lib/i18n";
 import { formatDate, witaToday } from "@/lib/utils";
@@ -27,10 +28,12 @@ type Status = "waiting" | "ordered" | "rejected" | "cancelled";
 type Urgency = "low" | "medium" | "high";
 type RequestRow = {
   id: string; doc_no: string; date: string; due_date: string | null; urgency: Urgency | ""; note: string;
+  requester: string; team: string; mine: boolean;
   status: Status; reason: string; po_numbers: string[];
   lines: { description: string; qty: number; unit: string }[];
 };
-export type PurchaseRequestsData = { categories: Category[]; items: Item[]; requests: RequestRow[]; error?: string };
+/** `scope` "all": the factory team sees every request in the company. */
+export type PurchaseRequestsData = { categories: Category[]; items: Item[]; requests: RequestRow[]; scope?: "all" | "mine"; error?: string };
 type Line = { key: number; po_item_id: string; description: string; qty: string; unit: string };
 
 const T = {
@@ -41,7 +44,8 @@ const T = {
     addLine: "Tambah barang", urgency: "Tingkat urgensi", due: "Dibutuhkan paling lambat", optional: "Boleh dikosongkan",
     note: "Catatan untuk Purchasing", noteHint: "Mis. untuk apa, spesifikasi, atau supplier yang biasa dipakai",
     send: "Kirim ke Purchasing", sent: (no: string) => `Permintaan ${no} terkirim ke Purchasing.`,
-    mine: "Permintaan saya", none: "Belum ada permintaan.", cancel: "Batalkan", needed: "Dibutuhkan", poNo: "Nomor PO",
+    mine: "Permintaan saya", all: "Semua permintaan", allHint: "Tim factory melihat semua permintaan barang perusahaan.",
+    filterAll: "Semua", filterMine: "Punya saya", none: "Belum ada permintaan.", cancel: "Batalkan", needed: "Dibutuhkan", poNo: "Nomor PO",
     reason: "Alasan", cancelTitle: (no: string) => `Batalkan ${no}?`, cancelMsg: "Purchasing tidak akan memprosesnya lagi.",
     cancelYes: "Ya, batalkan", cancelled: "Permintaan dibatalkan.", rule: "Finance menolak",
     badLine: (n: number) => `Barang ${n}: pilih barangnya atau tulis namanya, dan isi jumlah lebih dari 0.`,
@@ -55,7 +59,8 @@ const T = {
     addLine: "Add item", urgency: "Urgency", due: "Needed by", optional: "Optional",
     note: "Note for Purchasing", noteHint: "E.g. what it's for, specification, or the usual supplier",
     send: "Send to Purchasing", sent: (no: string) => `Request ${no} sent to Purchasing.`,
-    mine: "My requests", none: "No requests yet.", cancel: "Cancel", needed: "Needed by", poNo: "PO number",
+    mine: "My requests", all: "All requests", allHint: "The factory team sees every purchase request in the company.",
+    filterAll: "All", filterMine: "Mine", none: "No requests yet.", cancel: "Cancel", needed: "Needed by", poNo: "PO number",
     reason: "Reason", cancelTitle: (no: string) => `Cancel ${no}?`, cancelMsg: "Purchasing will no longer process it.",
     cancelYes: "Yes, cancel", cancelled: "Request cancelled.", rule: "Finance refused",
     badLine: (n: number) => `Item ${n}: choose the item or type its name, and enter a quantity above 0.`,
@@ -80,6 +85,9 @@ function View({ initial }: { initial: PurchaseRequestsData }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState<RequestRow | null>(null);
+  const [onlyMine, setOnlyMine] = useState(false);
+  const seesAll = data.scope === "all";
+  const shown = seesAll && onlyMine ? data.requests.filter((r) => r.mine) : data.requests;
   const items = useMemo(() => new Map(data.items.map((i) => [i.id, i])), [data.items]);
   const byCategory = useMemo(() => data.categories.map((c) => ({ ...c, items: data.items.filter((i) => i.category_code === c.code) })).filter((c) => c.items.length), [data]);
 
@@ -177,16 +185,32 @@ function View({ initial }: { initial: PurchaseRequestsData }) {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>{t.mine}</CardTitle></CardHeader>
+        <CardHeader>
+          <div className="flex flex-wrap items-center gap-3">
+            <CardTitle>{seesAll ? t.all : t.mine}</CardTitle>
+            {seesAll ? (
+              <div className="ml-auto flex gap-1" role="group" aria-label={t.all}>
+                {([false, true] as const).map((mineOnly) => (
+                  <Button key={String(mineOnly)} type="button" size="sm" variant={onlyMine === mineOnly ? "primary" : "outline"}
+                    aria-pressed={onlyMine === mineOnly} onClick={() => setOnlyMine(mineOnly)}>
+                    {mineOnly ? t.filterMine : t.filterAll}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {seesAll ? <p className="text-xs text-muted">{t.allHint}</p> : null}
+        </CardHeader>
         <CardContent className="space-y-3">
-          {data.requests.length === 0 ? <p className="text-sm text-muted">{t.none}</p> : data.requests.map((r) => (
+          {shown.length === 0 ? <p className="text-sm text-muted">{t.none}</p> : shown.map((r) => (
             <div key={r.id} className="rounded-xl border border-line p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-ink">{r.doc_no}</span>
                 <span className="text-xs text-muted">{formatDate(r.date)}</span>
+                {seesAll ? <span className="text-xs text-muted">· {r.requester}{r.team ? ` (${TEAM_META[r.team as keyof typeof TEAM_META]?.label ?? r.team})` : ""}</span> : null}
                 <Badge tone={TONE[r.status]} dot>{t.status[r.status]}</Badge>
                 {r.urgency === "high" ? <Badge tone="clay">{t.urgencyLabel.high}</Badge> : null}
-                {r.status === "waiting" ? <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setCancelling(r)}>{t.cancel}</Button> : null}
+                {r.status === "waiting" && r.mine ? <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setCancelling(r)}>{t.cancel}</Button> : null}
               </div>
               <ul className="mt-2 text-sm text-ink">
                 {r.lines.map((l, i) => <li key={i}>{l.description} × {Number(l.qty)} {l.unit}</li>)}

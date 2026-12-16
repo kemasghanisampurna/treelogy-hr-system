@@ -69,6 +69,24 @@ pub fn submit_args(me: &Identity, body: &Value) -> Value {
     })
 }
 
+/// The team that sees every request in the company, not only its own
+/// (owner's decision, 16 Dec 2026). Read from `employees.team`, not the role.
+const SEES_ALL_TEAM: &str = "factory";
+
+/// Arguments of Finance's `hris.requests` for the signed-in employee: every
+/// request for the factory team, their own for everyone else.
+///
+/// # Arguments
+///
+/// * `me` - The signed-in employee.
+///
+/// # Returns
+///
+/// `{ email, all }`.
+pub fn requests_args(me: &Identity) -> Value {
+    json!({ "email": me.email, "all": me.team == SEES_ALL_TEAM })
+}
+
 /// Routes of this module.
 ///
 /// # Returns
@@ -210,7 +228,8 @@ async fn identity(state: &AppState, caller: &Caller) -> Result<Identity, Respons
     })
 }
 
-/// `GET /api/purchase-requests`: the items to choose from and the caller's requests.
+/// `GET /api/purchase-requests`: the items to choose from and the requests the
+/// caller sees (every request for the factory team, see [`requests_args`]).
 ///
 /// # Arguments
 ///
@@ -219,14 +238,15 @@ async fn identity(state: &AppState, caller: &Caller) -> Result<Identity, Respons
 ///
 /// # Returns
 ///
-/// `{ categories, items, requests }`.
+/// `{ categories, items, requests, scope }`, `scope` being `"all"` or `"mine"`.
 async fn page(State(state): State<AppState>, Extension(caller): Extension<Caller>) -> Response {
     let me = match identity(&state, &caller).await {
         Ok(me) => me,
         Err(response) => return response,
     };
-    let (no_args, mine) = (json!({}), json!({ "email": me.email }));
-    let (items, requests) = tokio::join!(call("hris.items", &no_args), call("hris.requests", &mine));
+    let (no_args, which) = (json!({}), requests_args(&me));
+    let scope = if which["all"] == json!(true) { "all" } else { "mine" };
+    let (items, requests) = tokio::join!(call("hris.items", &no_args), call("hris.requests", &which));
     match (items, requests) {
         (Ok(items), Ok(requests)) => reply(
             StatusCode::OK,
@@ -234,6 +254,7 @@ async fn page(State(state): State<AppState>, Extension(caller): Extension<Caller
                 "categories": items.get("categories").cloned().unwrap_or_else(|| json!([])),
                 "items": items.get("items").cloned().unwrap_or_else(|| json!([])),
                 "requests": requests,
+                "scope": scope,
             }),
         ),
         (Err(response), _) | (_, Err(response)) => response,
@@ -302,6 +323,28 @@ mod tests {
             email: "ayu@treelogy.test".into(),
             team: "factory".into(),
         }
+    }
+
+    /// The factory team sees every request in the company; other teams their own.
+    #[test]
+    fn the_factory_team_sees_every_request() {
+        assert_eq!(
+            requests_args(&ayu()),
+            json!({ "email": "ayu@treelogy.test", "all": true })
+        );
+        let budi = Identity {
+            team: "office".into(),
+            ..ayu()
+        };
+        assert_eq!(
+            requests_args(&budi),
+            json!({ "email": "ayu@treelogy.test", "all": false })
+        );
+        let farm = Identity {
+            team: "farm".into(),
+            ..ayu()
+        };
+        assert_eq!(requests_args(&farm)["all"], json!(false));
     }
 
     /// The browser cannot file a request in someone else's name.
