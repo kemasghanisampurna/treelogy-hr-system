@@ -35,7 +35,6 @@ type Line = { key: number; po_item_id: string; description: string; qty: string;
 
 const T = {
   id: {
-    title: "Permintaan Barang",
     lead: "Minta barang ke tim Purchasing. Pilih dari daftar barang; kalau tidak ada, tulis sendiri namanya.",
     newRequest: "Permintaan baru", item: "Barang", other: "— Barang lain (tulis sendiri) —",
     otherPlaceholder: "Nama barang, ukuran, merek bila perlu", qty: "Jumlah", unit: "Satuan", removeLine: "Hapus baris",
@@ -50,7 +49,6 @@ const T = {
     urgencyLabel: { low: "Rendah", medium: "Sedang", high: "Mendesak" } as Record<Urgency, string>,
   },
   en: {
-    title: "Purchase Requests",
     lead: "Ask the Purchasing team for goods. Pick from the item list; if it isn't there, type its name.",
     newRequest: "New request", item: "Item", other: "— Another item (type it) —",
     otherPlaceholder: "Item name, size, brand if needed", qty: "Quantity", unit: "Unit", removeLine: "Remove line",
@@ -128,10 +126,7 @@ function View({ initial }: { initial: PurchaseRequestsData }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-ink">{t.title}</h1>
-        <p className="text-sm text-muted">{t.lead}</p>
-      </div>
+      <p className="text-sm text-muted">{t.lead}</p>
 
       <Card>
         <CardHeader><CardTitle className="flex items-center gap-2"><PackagePlus className="h-5 w-5" />{t.newRequest}</CardTitle></CardHeader>
