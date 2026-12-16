@@ -104,6 +104,10 @@ fn finance() -> Option<Finance> {
 }
 
 /// One HTTP client for every call to Finance.
+///
+/// # Returns
+///
+/// The shared client (20 s timeout).
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -115,10 +119,14 @@ fn client() -> &'static reqwest::Client {
 }
 
 /// The answer when Finance cannot be reached or refuses the key.
+///
+/// # Returns
+///
+/// `503 { error: "purchase_finance_offline" }`.
 fn offline() -> Response {
     reply(
         StatusCode::SERVICE_UNAVAILABLE,
-        json!({ "error": "Permintaan barang sedang tidak tersambung ke Finance. Coba lagi sebentar, atau hubungi admin." }),
+        json!({ "error": "purchase_finance_offline" }),
     )
 }
 
@@ -135,8 +143,8 @@ fn offline() -> Response {
 ///
 /// # Errors
 ///
-/// A response to send as is: Finance's own message for a refused rule, or
-/// [`offline`] when it cannot be reached or is not set up.
+/// A response to send as is: `422 { error: "purchase_rule", message }` for a rule
+/// Finance refused, or [`offline`] when it cannot be reached or is not set up.
 async fn call(op: &str, args: &Value) -> Result<Value, Response> {
     let Some(finance) = finance() else {
         return Err(offline());
@@ -160,11 +168,12 @@ async fn call(op: &str, args: &Value) -> Result<Value, Response> {
         tracing::warn!(op, %status, "Finance refused the internal call");
         return Err(offline());
     }
-    let message = body
-        .get("error")
-        .and_then(Value::as_str)
-        .unwrap_or("Permintaan tidak bisa diproses.");
-    Err(reply(StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": message })))
+    // A rule Finance refused: the code, plus Finance's own wording for the details.
+    let message = body.get("error").and_then(Value::as_str).unwrap_or_default();
+    Err(reply(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({ "error": "purchase_rule", "message": message }),
+    ))
 }
 
 /// The signed-in employee, from the `me` operation.
@@ -180,7 +189,7 @@ async fn call(op: &str, args: &Value) -> Result<Value, Response> {
 ///
 /// # Errors
 ///
-/// 401 when not signed in; 403 when the account has no email.
+/// 401 when not signed in; `403 { error: "purchase_no_email" }` when the account has no email.
 async fn identity(state: &AppState, caller: &Caller) -> Result<Identity, Response> {
     let me = match run(state, caller, "me", &json!({})).await {
         Ok((status, body)) if status.is_success() => body,
@@ -190,10 +199,7 @@ async fn identity(state: &AppState, caller: &Caller) -> Result<Identity, Respons
     let text = |key: &str| me.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     let email = text("email");
     if email.is_empty() {
-        return Err(reply(
-            StatusCode::FORBIDDEN,
-            json!({ "error": "Akun Anda belum punya email, jadi permintaan barang belum bisa dikirim." }),
-        ));
+        return Err(reply(StatusCode::FORBIDDEN, json!({ "error": "purchase_no_email" })));
     }
     Ok(Identity {
         name: text("name"),

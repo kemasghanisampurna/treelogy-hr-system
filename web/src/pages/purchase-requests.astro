@@ -15,9 +15,9 @@ try {
   const body = (await response.json().catch(() => ({}))) as Partial<PurchaseRequestsData> & { error?: string };
   initial = response.ok
     ? { categories: body.categories ?? [], items: body.items ?? [], requests: body.requests ?? [] }
-    : { ...initial, error: body.error ?? "Permintaan barang sedang tidak bisa dibuka. Coba lagi sebentar." };
+    : { ...initial, error: body.error ?? "purchase_finance_offline" };
 } catch {
-  initial = { ...initial, error: "Permintaan barang sedang tidak bisa dibuka. Coba lagi sebentar." };
+  initial = { ...initial, error: "purchase_finance_offline" };
 }
 ---
 

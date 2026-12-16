@@ -16,6 +16,9 @@ const MESSAGES: Record<string, Msg> = {
   forbidden_or_failed: { id: "Tidak ada izin, atau data gagal disimpan.", en: "No permission, or the save failed." },
   unavailable: { id: "Layanan tidak tersedia (Supabase belum terhubung).", en: "Service unavailable (Supabase not connected)." },
   not_configured: { id: "Fitur ini belum dikonfigurasi.", en: "This feature isn't configured yet." },
+  // --- permintaan barang (Finance bridge) ---
+  purchase_finance_offline: { id: "Permintaan barang sedang tidak tersambung ke Finance. Coba lagi sebentar, atau hubungi admin.", en: "Purchase requests can't reach Finance right now. Try again shortly, or contact an admin." },
+  purchase_no_email: { id: "Akun Anda belum punya email, jadi permintaan barang belum bisa dikirim.", en: "Your account has no email yet, so purchase requests can't be sent." },
   lookup_unavailable: { id: "Tidak bisa memverifikasi akun. Coba lagi.", en: "Couldn't verify the account. Try again." },
 
   // --- generic input ---

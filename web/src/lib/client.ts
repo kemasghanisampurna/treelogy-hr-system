@@ -21,6 +21,16 @@ async function send<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
   return { ok: res.ok, status: res.status, data };
 }
 
+/**
+ * Calls one of the module routes by path (GET without a body, POST with one),
+ * for routes that are not operations (e.g. `/api/purchase-requests`).
+ */
+export function callApi<T>(path: string, body?: unknown): Promise<ApiResult<T>> {
+  return send<T>(path, body === undefined
+    ? { method: "GET" }
+    : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+
 /** Runs a read operation (`/api/q/{op}`). */
 export function readOp<T>(op: string, args: Record<string, unknown> = {}): Promise<ApiResult<T>> {
   return send<T>(`/api/q/${op}`, {
