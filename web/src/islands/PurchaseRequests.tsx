@@ -17,7 +17,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { ToastProvider, useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/api-error";
-import { TEAM_META } from "@/lib/constants";
 import { type ApiResult, callApi } from "@/lib/client";
 import type { Locale } from "@/lib/i18n";
 import { formatDate, witaToday } from "@/lib/utils";
@@ -45,7 +44,7 @@ const T = {
     note: "Catatan untuk Purchasing", noteHint: "Mis. untuk apa, spesifikasi, atau supplier yang biasa dipakai",
     send: "Kirim ke Purchasing", sent: (no: string) => `Permintaan ${no} terkirim ke Purchasing.`,
     mine: "Permintaan saya", all: "Semua permintaan", allHint: "Tim factory melihat semua permintaan barang perusahaan.",
-    filterAll: "Semua", filterMine: "Punya saya", none: "Belum ada permintaan.", cancel: "Batalkan", needed: "Dibutuhkan", poNo: "Nomor PO",
+    filterAll: "Semua", filterMine: "Punya saya", teams: { factory: "Pabrik", farm: "Kebun", office: "Kantor" } as Record<string, string>, none: "Belum ada permintaan.", cancel: "Batalkan", needed: "Dibutuhkan", poNo: "Nomor PO",
     reason: "Alasan", cancelTitle: (no: string) => `Batalkan ${no}?`, cancelMsg: "Purchasing tidak akan memprosesnya lagi.",
     cancelYes: "Ya, batalkan", cancelled: "Permintaan dibatalkan.", rule: "Finance menolak",
     badLine: (n: number) => `Barang ${n}: pilih barangnya atau tulis namanya, dan isi jumlah lebih dari 0.`,
@@ -60,7 +59,7 @@ const T = {
     note: "Note for Purchasing", noteHint: "E.g. what it's for, specification, or the usual supplier",
     send: "Send to Purchasing", sent: (no: string) => `Request ${no} sent to Purchasing.`,
     mine: "My requests", all: "All requests", allHint: "The factory team sees every purchase request in the company.",
-    filterAll: "All", filterMine: "Mine", none: "No requests yet.", cancel: "Cancel", needed: "Needed by", poNo: "PO number",
+    filterAll: "All", filterMine: "Mine", teams: { factory: "Factory", farm: "Farm", office: "Office" } as Record<string, string>, none: "No requests yet.", cancel: "Cancel", needed: "Needed by", poNo: "PO number",
     reason: "Reason", cancelTitle: (no: string) => `Cancel ${no}?`, cancelMsg: "Purchasing will no longer process it.",
     cancelYes: "Yes, cancel", cancelled: "Request cancelled.", rule: "Finance refused",
     badLine: (n: number) => `Item ${n}: choose the item or type its name, and enter a quantity above 0.`,
@@ -190,10 +189,10 @@ function View({ initial }: { initial: PurchaseRequestsData }) {
             <CardTitle>{seesAll ? t.all : t.mine}</CardTitle>
             {seesAll ? (
               <div className="ml-auto flex gap-1" role="group" aria-label={t.all}>
-                {([false, true] as const).map((mineOnly) => (
-                  <Button key={String(mineOnly)} type="button" size="sm" variant={onlyMine === mineOnly ? "primary" : "outline"}
-                    aria-pressed={onlyMine === mineOnly} onClick={() => setOnlyMine(mineOnly)}>
-                    {mineOnly ? t.filterMine : t.filterAll}
+                {([false, true] as const).map((option) => (
+                  <Button key={String(option)} type="button" size="sm" variant={onlyMine === option ? "primary" : "outline"}
+                    aria-pressed={onlyMine === option} onClick={() => setOnlyMine(option)}>
+                    {option ? t.filterMine : t.filterAll}
                   </Button>
                 ))}
               </div>
@@ -207,7 +206,7 @@ function View({ initial }: { initial: PurchaseRequestsData }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-ink">{r.doc_no}</span>
                 <span className="text-xs text-muted">{formatDate(r.date)}</span>
-                {seesAll ? <span className="text-xs text-muted">· {r.requester}{r.team ? ` (${TEAM_META[r.team as keyof typeof TEAM_META]?.label ?? r.team})` : ""}</span> : null}
+                {seesAll ? <span className="text-xs text-muted">· {r.requester}{r.team ? ` (${t.teams[r.team] ?? r.team})` : ""}</span> : null}
                 <Badge tone={TONE[r.status]} dot>{t.status[r.status]}</Badge>
                 {r.urgency === "high" ? <Badge tone="clay">{t.urgencyLabel.high}</Badge> : null}
                 {r.status === "waiting" && r.mine ? <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setCancelling(r)}>{t.cancel}</Button> : null}

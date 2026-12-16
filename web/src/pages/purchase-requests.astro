@@ -14,7 +14,7 @@ try {
   const response = await backend(Astro.locals.cookie, "/api/purchase-requests");
   const body = (await response.json().catch(() => ({}))) as Partial<PurchaseRequestsData> & { error?: string };
   initial = response.ok
-    ? { categories: body.categories ?? [], items: body.items ?? [], requests: body.requests ?? [] }
+    ? { categories: body.categories ?? [], items: body.items ?? [], requests: body.requests ?? [], scope: body.scope === "all" ? "all" : "mine" }
     : { ...initial, error: body.error ?? "purchase_finance_offline" };
 } catch {
   initial = { ...initial, error: "purchase_finance_offline" };

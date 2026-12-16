@@ -8,7 +8,8 @@
 //! `.scratch/purchasing/spec.md`.
 //!
 //! ```text
-//! GET  /api/purchase-requests              items to choose from + the caller's requests
+//! GET  /api/purchase-requests              items to choose from + the requests the caller sees
+//!                                          (every request for the factory team, own for others)
 //! POST /api/purchase-requests              file a request
 //! POST /api/purchase-requests/{id}/cancel  cancel one still waiting
 //! ```
@@ -84,7 +85,20 @@ const SEES_ALL_TEAM: &str = "factory";
 ///
 /// `{ email, all }`.
 pub fn requests_args(me: &Identity) -> Value {
-    json!({ "email": me.email, "all": me.team == SEES_ALL_TEAM })
+    json!({ "email": me.email, "all": sees_all(me) })
+}
+
+/// Whether the employee sees every request in the company.
+///
+/// # Arguments
+///
+/// * `me` - The signed-in employee.
+///
+/// # Returns
+///
+/// `true` for the factory team.
+pub fn sees_all(me: &Identity) -> bool {
+    me.team == SEES_ALL_TEAM
 }
 
 /// Routes of this module.
@@ -244,9 +258,9 @@ async fn page(State(state): State<AppState>, Extension(caller): Extension<Caller
         Ok(me) => me,
         Err(response) => return response,
     };
-    let (no_args, which) = (json!({}), requests_args(&me));
-    let scope = if which["all"] == json!(true) { "all" } else { "mine" };
-    let (items, requests) = tokio::join!(call("hris.items", &no_args), call("hris.requests", &which));
+    let (no_args, request_query) = (json!({}), requests_args(&me));
+    let scope = if sees_all(&me) { "all" } else { "mine" };
+    let (items, requests) = tokio::join!(call("hris.items", &no_args), call("hris.requests", &request_query));
     match (items, requests) {
         (Ok(items), Ok(requests)) => reply(
             StatusCode::OK,
@@ -333,12 +347,13 @@ mod tests {
             json!({ "email": "ayu@treelogy.test", "all": true })
         );
         let budi = Identity {
+            email: "budi@treelogy.test".into(),
             team: "office".into(),
             ..ayu()
         };
         assert_eq!(
             requests_args(&budi),
-            json!({ "email": "ayu@treelogy.test", "all": false })
+            json!({ "email": "budi@treelogy.test", "all": false })
         );
         let farm = Identity {
             team: "farm".into(),
