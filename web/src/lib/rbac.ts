@@ -122,6 +122,14 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    module: "purchase",
+    label: "Permintaan Barang",
+    permissions: [
+      { id: "purchase.request", label: "Minta barang ke Purchasing (menu Permintaan Barang)" },
+      { id: "purchase.view_all", label: "Lihat semua permintaan barang perusahaan" },
+    ],
+  },
+  {
     module: "kpi",
     label: "KPI & Kinerja",
     permissions: [
@@ -199,7 +207,12 @@ export const SALARY_PERMS = ["payroll.salary", "payroll.process", "payroll.expor
 const OPS_PERMS = [...EMPLOYEE_PERMS, "inventory.manage", "travel.approve"];
 
 // HR: everything operational + user assignment, but NOT role management.
-const HR_PERMS = ALL_PERMISSION_IDS.filter((id) => id !== "access.roles");
+/**
+ * Permintaan Barang: tim factory (dari timnya, di op `me`) dan Vanya (peran
+ * "Karyawan + Purchasing") saja, keputusan pemilik 16 Des 2026. HR tidak ikut.
+ */
+const PURCHASE_PERMS = ["purchase.request", "purchase.view_all"];
+const HR_PERMS = ALL_PERMISSION_IDS.filter((id) => id !== "access.roles" && !PURCHASE_PERMS.includes(id));
 
 export const roles: Role[] = [
   {
@@ -259,6 +272,14 @@ export const roles: Role[] = [
     // Peran turunan, bukan menambah receipt.view ke "Karyawan" — kalau tidak,
     // SEMUA karyawan ikut melihat nomor telepon pelanggan.
     permissionIds: [...EMPLOYEE_PERMS, "receipt.view"],
+  },
+  {
+    id: "role-employee-purchasing",
+    name: "Karyawan + Purchasing",
+    description: "Hak karyawan biasa, plus menu Permintaan Barang dengan semua permintaan perusahaan.",
+    color: "#6b8f3a",
+    // Peran turunan: menu ini hanya untuk Purchasing di kantor (Vanya), bukan semua karyawan.
+    permissionIds: [...EMPLOYEE_PERMS, ...PURCHASE_PERMS],
   },
   {
     id: "role-manager-receipt",

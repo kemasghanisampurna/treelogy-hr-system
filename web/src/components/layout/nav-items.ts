@@ -51,7 +51,7 @@ const ITEMS: Record<string, NavItem> = {
   "/documents": { href: "/documents", label: "Dokumen", labelEn: "Documents", icon: FolderOpen, perm: "documents.view" },
   "/letters": { href: "/letters", label: "Surat Keluar", labelEn: "Outgoing Letters", icon: Mails, perm: "letters.view" },
   "/payment-requests": { href: "/payment-requests", label: "Pengajuan Pembayaran", labelEn: "Payment Requests", icon: ReceiptText, perm: "payment.request" },
-  "/purchase-requests": { href: "/purchase-requests", label: "Permintaan Barang", labelEn: "Purchase Requests", icon: PackagePlus, perm: "dashboard.view" },
+  "/purchase-requests": { href: "/purchase-requests", label: "Permintaan Barang", labelEn: "Purchase Requests", icon: PackagePlus, perm: "purchase.request" },
   "/travel": { href: "/travel", label: "Perjalanan Dinas", labelEn: "Business Travel", icon: Plane, perm: "travel.view" },
   "/receipt-sales": { href: "/receipt-sales", label: "Receipt Sales", labelEn: "Receipt Sales", icon: ScanBarcode, perm: "receipt.view" },
   // Blast WhatsApp sengaja TIDAK jadi menu: blast resi sudah ada di alur

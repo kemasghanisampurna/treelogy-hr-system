@@ -57,7 +57,9 @@ pub const fn write(name: &'static str, sql: &'static str) -> Op {
 /// The signed-in user: profile, role, effective permissions and employee record.
 ///
 /// Mirrors `getSessionUser()` of the Next.js app, including its two extra rules:
-/// field teams (farm, factory) always get `letters.view`, and a super admin (the
+/// field teams (farm, factory) always get `letters.view`, the factory team gets
+/// the Permintaan Barang permissions (`purchase.request`, `purchase.view_all`,
+/// owner's decision of 16 Dec 2026), and a super admin (the
 /// root e-mail or a flagged profile) carries the synthetic `superadmin` permission.
 const ME: &str = r"
 select jsonb_build_object(
@@ -71,6 +73,7 @@ select jsonb_build_object(
       from unnest(
         coalesce(r.permissions, array['dashboard.view'])
         || case when e.team in ('farm', 'factory') then array['letters.view'] else array[]::text[] end
+        || case when e.team = 'factory' then array['purchase.request', 'purchase.view_all'] else array[]::text[] end
         || case when s.super then array['superadmin'] else array[]::text[] end
       ) as x
   ),

@@ -9,5 +9,6 @@ Istilah HRIS Treelogy seperti dipakai tim. Nama di kode dalam `backticks`.
   Status: menunggu Purchasing → sudah dipesan (dengan nomor PO `TRM-n/PO/…`) → atau ditolak (dengan alasan) /
   dibatalkan pemohon. Istilah PO, item, kategori: lihat `GLOSSARY.md` di repo Finance.
 - **Pemohon**: karyawan yang masuk ke HRIS; nama, email, dan tim diambil dari sesi, bukan dari isian.
-- **Lihat semua PR**: karyawan tim `factory` (dari `employees.team`, bukan peran) melihat semua PR perusahaan di halaman
-  Permintaan Barang, dengan saringan Semua / Punya saya. Tim lain hanya melihat PR miliknya. Membatalkan tetap hanya milik sendiri.
+- **Lihat semua PR**: izin `purchase.view_all`. Tim factory (dari `employees.team`) dan peran "Karyawan + Purchasing"
+  (Vanya) memegangnya bersama `purchase.request` (menu Permintaan Barang). Farm dan karyawan office lain tidak mendapat menu.
+  Membatalkan tetap hanya PR milik sendiri.

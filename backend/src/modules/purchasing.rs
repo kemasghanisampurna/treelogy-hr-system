@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! GET  /api/purchase-requests              items to choose from + the requests the caller sees
-//!                                          (every request for the factory team, own for others)
+//!                                          (every request with purchase.view_all, own otherwise)
 //! POST /api/purchase-requests              file a request
 //! POST /api/purchase-requests/{id}/cancel  cancel one still waiting
 //! ```
@@ -44,7 +44,14 @@ pub struct Identity {
     pub email: String,
     /// Team (farm, factory, office…), shown to Purchasing.
     pub team: String,
+    /// Holds `purchase.view_all`: sees every request in the company.
+    pub sees_all: bool,
 }
+
+/// Permission to use the page: ask Purchasing for goods and cancel one's own requests.
+const REQUEST_PERM: &str = "purchase.request";
+/// Permission to see every request in the company, not only one's own.
+const VIEW_ALL_PERM: &str = "purchase.view_all";
 
 /// Arguments of Finance's `hris.submit_pr`: the request from the browser, with
 /// the requester taken from the session.
@@ -70,12 +77,8 @@ pub fn submit_args(me: &Identity, body: &Value) -> Value {
     })
 }
 
-/// The team that sees every request in the company, not only its own
-/// (owner's decision, 16 Dec 2026). Read from `employees.team`, not the role.
-const SEES_ALL_TEAM: &str = "factory";
-
 /// Arguments of Finance's `hris.requests` for the signed-in employee: every
-/// request for the factory team, their own for everyone else.
+/// request for one holding `purchase.view_all`, their own for everyone else.
 ///
 /// # Arguments
 ///
@@ -85,20 +88,46 @@ const SEES_ALL_TEAM: &str = "factory";
 ///
 /// `{ email, all }`.
 pub fn requests_args(me: &Identity) -> Value {
-    json!({ "email": me.email, "all": sees_all(me) })
+    json!({ "email": me.email, "all": me.sees_all })
 }
 
-/// Whether the employee sees every request in the company.
+/// The identity from the `me` operation's reply, if they may use the page.
+///
+/// Access is by permission (owner's decision, 16 Dec 2026): the factory team
+/// gets both purchase permissions from its team in `me`, Vanya from the role
+/// "Karyawan + Purchasing", Administrator from holding every permission.
 ///
 /// # Arguments
 ///
-/// * `me` - The signed-in employee.
+/// * `me` - The reply of `me`: `{ name, email, team, permissions }`.
 ///
 /// # Returns
 ///
-/// `true` for the factory team.
-pub fn sees_all(me: &Identity) -> bool {
-    me.team == SEES_ALL_TEAM
+/// The identity.
+///
+/// # Errors
+///
+/// `purchase_forbidden` without `purchase.request`; `purchase_no_email` when the account has no email.
+pub fn identity_from_me(me: &Value) -> Result<Identity, &'static str> {
+    let text = |key: &str| me.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let holds = |perm: &str| {
+        me.get("permissions")
+            .and_then(Value::as_array)
+            .is_some_and(|all| all.iter().any(|p| p.as_str() == Some(perm)))
+    };
+    if !holds(REQUEST_PERM) {
+        return Err("purchase_forbidden");
+    }
+    let email = text("email");
+    if email.is_empty() {
+        return Err("purchase_no_email");
+    }
+    Ok(Identity {
+        name: text("name"),
+        email,
+        team: text("team"),
+        sees_all: holds(VIEW_ALL_PERM),
+    })
 }
 
 /// Routes of this module.
@@ -223,27 +252,19 @@ async fn call(op: &str, args: &Value) -> Result<Value, Response> {
 ///
 /// # Errors
 ///
-/// 401 when not signed in; `403 { error: "purchase_no_email" }` when the account has no email.
+/// 401 when not signed in; 403 with the code from [`identity_from_me`] when
+/// they may not use the page or have no email.
 async fn identity(state: &AppState, caller: &Caller) -> Result<Identity, Response> {
     let me = match run(state, caller, "me", &json!({})).await {
         Ok((status, body)) if status.is_success() => body,
         Ok((status, body)) => return Err(reply(status, body)),
         Err(failure) => return Err(fail(failure)),
     };
-    let text = |key: &str| me.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-    let email = text("email");
-    if email.is_empty() {
-        return Err(reply(StatusCode::FORBIDDEN, json!({ "error": "purchase_no_email" })));
-    }
-    Ok(Identity {
-        name: text("name"),
-        email,
-        team: text("team"),
-    })
+    identity_from_me(&me).map_err(|code| reply(StatusCode::FORBIDDEN, json!({ "error": code })))
 }
 
 /// `GET /api/purchase-requests`: the items to choose from and the requests the
-/// caller sees (every request for the factory team, see [`requests_args`]).
+/// caller sees (every request with `purchase.view_all`, see [`requests_args`]).
 ///
 /// # Arguments
 ///
@@ -259,7 +280,7 @@ async fn page(State(state): State<AppState>, Extension(caller): Extension<Caller
         Err(response) => return response,
     };
     let (no_args, request_query) = (json!({}), requests_args(&me));
-    let scope = if sees_all(&me) { "all" } else { "mine" };
+    let scope = if me.sees_all { "all" } else { "mine" };
     let (items, requests) = tokio::join!(call("hris.items", &no_args), call("hris.requests", &request_query));
     match (items, requests) {
         (Ok(items), Ok(requests)) => reply(
@@ -336,30 +357,42 @@ mod tests {
             name: "Ayu".into(),
             email: "ayu@treelogy.test".into(),
             team: "factory".into(),
+            sees_all: true,
         }
     }
 
-    /// The factory team sees every request in the company; other teams their own.
+    /// Only those holding `purchase.request` use the page; `purchase.view_all` sees every request.
     #[test]
-    fn the_factory_team_sees_every_request() {
+    fn access_follows_the_permissions() {
+        let me = |perms: &[&str]| json!({ "name": "Ayu", "email": "ayu@treelogy.test", "team": "factory", "permissions": perms });
+        assert_eq!(identity_from_me(&me(&["dashboard.view"])), Err("purchase_forbidden"));
+        assert_eq!(
+            identity_from_me(&me(&["purchase.request", "purchase.view_all"])),
+            Ok(ayu())
+        );
+        let own = identity_from_me(&me(&["purchase.request"])).expect("allowed");
+        assert!(!own.sees_all);
+        let no_email = json!({ "name": "X", "email": "", "permissions": ["purchase.request"] });
+        assert_eq!(identity_from_me(&no_email), Err("purchase_no_email"));
+    }
+
+    /// Who holds `purchase.view_all` asks Finance for every request; others for their own.
+    #[test]
+    fn view_all_asks_for_every_request() {
         assert_eq!(
             requests_args(&ayu()),
             json!({ "email": "ayu@treelogy.test", "all": true })
         );
-        let budi = Identity {
-            email: "budi@treelogy.test".into(),
+        let vanya = Identity {
+            email: "vanya@treelogy.test".into(),
             team: "office".into(),
+            sees_all: false,
             ..ayu()
         };
         assert_eq!(
-            requests_args(&budi),
-            json!({ "email": "budi@treelogy.test", "all": false })
+            requests_args(&vanya),
+            json!({ "email": "vanya@treelogy.test", "all": false })
         );
-        let farm = Identity {
-            team: "farm".into(),
-            ..ayu()
-        };
-        assert_eq!(requests_args(&farm)["all"], json!(false));
     }
 
     /// The browser cannot file a request in someone else's name.
