@@ -18,7 +18,7 @@ const MESSAGES: Record<string, Msg> = {
   not_configured: { id: "Fitur ini belum dikonfigurasi.", en: "This feature isn't configured yet." },
   // --- permintaan barang (Finance bridge) ---
   purchase_finance_offline: { id: "Permintaan barang sedang tidak tersambung ke Finance. Coba lagi sebentar, atau hubungi admin.", en: "Purchase requests can't reach Finance right now. Try again shortly, or contact an admin." },
-  purchase_forbidden: { id: "Menu Permintaan Barang hanya untuk tim factory dan Purchasing.", en: "Purchase Requests is for the factory team and Purchasing only." },
+  purchase_forbidden: { id: "Anda belum punya akses ke Permintaan Barang. Minta admin membukanya di Peran & Akses.", en: "You don't have access to Purchase Requests yet. Ask an admin to grant it under Roles & Access." },
   purchase_no_email: { id: "Akun Anda belum punya email, jadi permintaan barang belum bisa dikirim.", en: "Your account has no email yet, so purchase requests can't be sent." },
   lookup_unavailable: { id: "Tidak bisa memverifikasi akun. Coba lagi.", en: "Couldn't verify the account. Try again." },
 

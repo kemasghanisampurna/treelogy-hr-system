@@ -206,12 +206,14 @@ export const SALARY_PERMS = ["payroll.salary", "payroll.process", "payroll.expor
 // ikut berubah otomatis kalau daftar ini bertambah.
 const OPS_PERMS = [...EMPLOYEE_PERMS, "inventory.manage", "travel.approve"];
 
-// HR: everything operational + user assignment, but NOT role management.
 /**
- * Permintaan Barang: tim factory (dari timnya, di op `me`) dan Vanya (peran
- * "Karyawan + Purchasing") saja, keputusan pemilik 16 Des 2026. HR tidak ikut.
+ * Purchase requests (Permintaan Barang): the factory team gets these from its
+ * team (`me`, see field-team.ts) and Purchasing from the role "Karyawan +
+ * Purchasing"; nobody else, HR included (owner's decision, 16 Dec 2026).
  */
 const PURCHASE_PERMS = ["purchase.request", "purchase.view_all"];
+
+// HR: everything operational + user assignment, but NOT role management, NOR purchase requests.
 const HR_PERMS = ALL_PERMISSION_IDS.filter((id) => id !== "access.roles" && !PURCHASE_PERMS.includes(id));
 
 export const roles: Role[] = [

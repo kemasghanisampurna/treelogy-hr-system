@@ -56,11 +56,14 @@ pub const fn write(name: &'static str, sql: &'static str) -> Op {
 
 /// The signed-in user: profile, role, effective permissions and employee record.
 ///
-/// Mirrors `getSessionUser()` of the Next.js app, including its two extra rules:
-/// field teams (farm, factory) always get `letters.view`, the factory team gets
-/// the Permintaan Barang permissions (`purchase.request`, `purchase.view_all`,
-/// owner's decision of 16 Dec 2026), and a super admin (the
-/// root e-mail or a flagged profile) carries the synthetic `superadmin` permission.
+/// Started as a port of `getSessionUser()` of the Next.js app and adds three
+/// rules on top of the role's permissions:
+/// - team permissions, one switch on `employees.team` (mirrored in
+///   `web/src/lib/field-team.ts`): farm and factory get `letters.view`; the
+///   factory team also gets `purchase.request` and `purchase.view_all`
+///   (Permintaan Barang, owner's decision of 16 Dec 2026, rewrite only);
+/// - a super admin (the root e-mail or a flagged profile) carries the
+///   synthetic `superadmin` permission.
 const ME: &str = r"
 select jsonb_build_object(
   'id', auth.uid(),
@@ -72,8 +75,11 @@ select jsonb_build_object(
     select coalesce(jsonb_agg(distinct x order by x), '[]'::jsonb)
       from unnest(
         coalesce(r.permissions, array['dashboard.view'])
-        || case when e.team in ('farm', 'factory') then array['letters.view'] else array[]::text[] end
-        || case when e.team = 'factory' then array['purchase.request', 'purchase.view_all'] else array[]::text[] end
+        || case e.team
+             when 'factory' then array['letters.view', 'purchase.request', 'purchase.view_all']
+             when 'farm' then array['letters.view']
+             else array[]::text[]
+           end
         || case when s.super then array['superadmin'] else array[]::text[] end
       ) as x
   ),

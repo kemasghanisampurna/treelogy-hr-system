@@ -1,28 +1,31 @@
-# 0002 · Tim factory melihat semua Permintaan Barang
+# 0002 · Siapa membuka Permintaan Barang, dan siapa melihat semua PR
 
-Tanggal: 2026-12-16 · Status: diterima, diperbarui hari yang sama (akses lewat izin)
+Tanggal: 2026-12-16 · Status: diterima
 
 ## Konteks
 
-Pemilik meminta "untuk dashboard pr buka akses untuk semua orang factory juga", dan memilih: lihat semua PR perusahaan.
+Pemilik, 16 Des 2026, dua permintaan berurutan:
+1. "untuk dashboard pr buka akses untuk semua orang factory juga", dengan pilihan: lihat semua PR perusahaan.
+2. "karyawan farm gausah dibuka menu ini, dan karyawan office itu hanya vanya yg kebuka".
 
 ## Keputusan
 
-Karyawan dengan `employees.team = 'factory'` melihat semua PR perusahaan di `/purchase-requests`. Keputusan ini memakai tim,
-bukan peran, sama seperti aturan field team lain (`web/src/lib/field-team.ts`). Satu-satunya tempat aturan ini di kode adalah
-`SEES_ALL_TEAM` / `sees_all` di `backend/src/modules/purchasing.rs`. HRIS meminta `all: true` ke Finance; Finance tidak tahu
-soal tim dan mempercayai server HRIS (lihat ADR 0001).
+Akses lewat dua izin RBAC, bukan nama tim atau orang di kode modul:
+- `purchase.request`: menu Permintaan Barang, kirim dan batalkan PR sendiri. Tanpa izin ini, API menjawab 403 `purchase_forbidden`.
+- `purchase.view_all`: lihat semua PR perusahaan, bukan hanya milik sendiri.
+
+Pemegangnya:
+- Tim factory, dari `employees.team` di op `me` (`backend/src/ops.rs`, satu `case` tim; cerminnya `web/src/lib/field-team.ts`),
+  seperti `letters.view` untuk tim lapangan.
+- Vanya (Purchasing), lewat peran "Karyawan + Purchasing" (migrasi 0113).
+- Administrator, yang memegang semua izin.
+
+HRIS meminta `all: true` ke Finance bila pemanggil memegang `purchase.view_all`; Finance tidak tahu soal tim dan mempercayai
+server HRIS (ADR 0001).
 
 ## Akibat
 
-- Tim lain tetap hanya melihat PR miliknya. Pembatalan tetap hanya oleh pemilik; Finance memeriksa email pemohon.
+- Farm dan karyawan office lain tidak melihat menu. Menambah orang cukup lewat Peran & Akses, tanpa mengubah kode.
+- Pembatalan tetap hanya oleh pemilik; Finance memeriksa email pemohon.
 - Daftar dibatasi 500 PR terbaru tanpa paging. Kalau PR sudah ratusan, perlu paging atau saringan tanggal.
-- Mengganti atau menambah tim berarti mengubah `SEES_ALL_TEAM` dan teks petunjuk `allHint` di island.
-
-## Pembaruan 2026-12-16: akses lewat izin
-
-Pemilik: "karyawan farm gausah dibuka menu ini, dan karyawan office itu hanya vanya yg kebuka". Aturan tim di kode
-(`SEES_ALL_TEAM`) diganti dua izin RBAC: `purchase.request` (menu, kirim, batal) dan `purchase.view_all` (semua PR).
-Tim factory mendapat keduanya dari timnya di op `me` (`backend/src/ops.rs`); Vanya lewat peran "Karyawan + Purchasing"
-(migrasi 0113); Administrator memegang semua izin. Tanpa `purchase.request`, menu tidak tampil dan API menjawab 403
-`purchase_forbidden`. Menambah orang lain cukup lewat Peran & Akses, tanpa mengubah kode.
+- Asumsi yang belum dikonfirmasi pemilik: Vanya melihat semua PR (dia yang memproses), dan Administrator tetap punya akses.

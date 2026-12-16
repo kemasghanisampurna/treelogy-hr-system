@@ -383,15 +383,15 @@ mod tests {
             requests_args(&ayu()),
             json!({ "email": "ayu@treelogy.test", "all": true })
         );
-        let vanya = Identity {
-            email: "vanya@treelogy.test".into(),
+        let own_only = Identity {
+            email: "budi@treelogy.test".into(),
             team: "office".into(),
             sees_all: false,
             ..ayu()
         };
         assert_eq!(
-            requests_args(&vanya),
-            json!({ "email": "vanya@treelogy.test", "all": false })
+            requests_args(&own_only),
+            json!({ "email": "budi@treelogy.test", "all": false })
         );
     }
 

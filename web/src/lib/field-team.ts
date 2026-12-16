@@ -15,11 +15,22 @@ export const FIELD_TEAMS: readonly Team[] = ["farm", "factory"];
 
 export const FIELD_TEAM_PERMS: readonly string[] = ["letters.view"];
 
+/**
+ * Every permission a team carries, as the backend's `me` grants it
+ * (backend/src/ops.rs, `ME`): the field-team letters plus, for the factory
+ * team, Permintaan Barang (owner's decision, 16 Dec 2026). Keep the two in step.
+ */
+export const TEAM_PERMS: Readonly<Record<Team, readonly string[]>> = {
+  factory: [...FIELD_TEAM_PERMS, "purchase.request", "purchase.view_all"],
+  farm: FIELD_TEAM_PERMS,
+  office: [],
+};
+
 export function isFieldTeam(team: string | null | undefined): boolean {
   return Boolean(team) && (FIELD_TEAMS as readonly string[]).includes(team as string);
 }
 
 /** Izin tambahan untuk tim ini — kosong untuk tim lain. */
 export function fieldTeamPerms(team: string | null | undefined): string[] {
-  return isFieldTeam(team) ? [...FIELD_TEAM_PERMS] : [];
+  return team && team in TEAM_PERMS ? [...TEAM_PERMS[team as Team]] : [];
 }
